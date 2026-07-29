@@ -102,6 +102,7 @@
   <!-- REGISTRO -->
   <div id="screen-registro" class="screen active">
     <div style="text-align:center;margin-bottom:1.5rem;">
+      <img src="foto.jpeg" alt="Logo ARTfit" style="width:72px;height:72px;border-radius:50%;object-fit:cover;margin:0 auto 10px;display:block;border:2px solid var(--pink-border);" />
       <h1 class="brand">ARTfit</h1>
       <p style="font-size:13px;color:var(--text-muted);margin:10px 0 0;">Crea tu cuenta</p>
     </div>
@@ -121,6 +122,7 @@
   <!-- LOGIN -->
   <div id="screen-login" class="screen">
     <div style="text-align:center;margin-bottom:1.5rem;">
+      <img src="foto.jpeg" alt="Logo ARTfit" style="width:72px;height:72px;border-radius:50%;object-fit:cover;margin:0 auto 10px;display:block;border:2px solid var(--pink-border);" />
       <h1 class="brand">ARTfit</h1>
       <p style="font-size:12px;color:var(--pink);margin:2px 0 0;letter-spacing:0.5px;">funcional y pilates</p>
       <p style="font-size:13px;color:var(--text-muted);margin:10px 0 0;">Ingresa a tu cuenta</p>
@@ -192,6 +194,21 @@
 
     <button class="btn-primary" onclick="generarSesionesDelMes()">Generar clases de este mes</button>
     <p id="panel-msg" class="msg"></p>
+
+    <p class="label" style="margin-top:20px;">Registrar pago en efectivo</p>
+    <select id="select-clienta-pago" style="width:100%; margin-bottom:8px;"></select>
+    <div style="display:flex; gap:8px; margin-bottom:8px;">
+      <div style="flex:1;">
+        <label style="font-size:11px;color:var(--text-muted);display:block;margin-bottom:2px;">Monto</label>
+        <input type="number" id="monto-efectivo" placeholder="800" style="width:100%;" />
+      </div>
+      <div style="flex:1;">
+        <label style="font-size:11px;color:var(--text-muted);display:block;margin-bottom:2px;">Vence</label>
+        <input type="date" id="vencimiento-efectivo" style="width:100%;" />
+      </div>
+    </div>
+    <button class="btn-primary" onclick="registrarPagoEfectivo()">Registrar pago y habilitar clienta</button>
+    <p id="pago-efectivo-msg" class="msg"></p>
   </div>
 
 </div>
@@ -309,7 +326,7 @@ async function cargarSesiones(){
     .gte('fecha', hoy)
     .order('fecha', { ascending: true })
     .order('hora', { ascending: true })
-    .limit(20);
+    .limit(60);
 
   const cont = document.getElementById('lista-sesiones');
   if(error || !sesiones){ cont.innerHTML = '<p class="label">No se pudieron cargar las clases.</p>'; return; }
@@ -325,35 +342,49 @@ async function cargarSesiones(){
   const { data: { session } } = await sb.auth.getSession();
   const miId = session.user.id;
 
-  cont.innerHTML = '';
+  // Agrupar sesiones por fecha
+  const porFecha = {};
   sesiones.forEach(s => {
-    const inscritas = (inscripciones || []).filter(i => i.sesion_id === s.id);
-    const yaInscrita = inscritas.some(i => i.clienta_id === miId);
-    const fechaTexto = new Date(s.fecha + 'T00:00:00').toLocaleDateString('es-MX', { weekday:'long', day:'numeric', month:'short' });
-    const horaTexto = s.hora.slice(0,5);
+    if(!porFecha[s.fecha]) porFecha[s.fecha] = [];
+    porFecha[s.fecha].push(s);
+  });
 
-    const div = document.createElement('div');
-    div.className = 'clase-card' + (s.estado === 'cancelada' ? ' cancelada' : '');
+  cont.innerHTML = '';
+  Object.keys(porFecha).forEach(fecha => {
+    const encabezado = document.createElement('p');
+    const fechaTitulo = new Date(fecha + 'T00:00:00').toLocaleDateString('es-MX', { weekday:'long', day:'numeric', month:'long' });
+    encabezado.style.cssText = 'font-size:13px;font-weight:500;color:var(--text-dark);margin:14px 0 8px;text-transform:capitalize;';
+    encabezado.textContent = fechaTitulo;
+    cont.appendChild(encabezado);
 
-    if(s.estado === 'cancelada'){
-      div.innerHTML = `
-        <div>
-          <p style="font-weight:500;font-size:14px;margin:0;">Funcional + Mat</p>
-          <p style="font-size:12px;margin:2px 0 0;font-weight:500;">${fechaTexto} · ${horaTexto} · cancelada, faltó cupo mínimo</p>
-        </div>
-        <div><button class="btn-sm" style="background:#fff;border-color:#fff;" onclick="mostrarPantalla('agendar')">Elegir otra</button></div>`;
-    } else {
-      div.innerHTML = `
-        <div>
-          <p style="font-weight:500;font-size:14px;margin:0;color:var(--text-dark);">Funcional + Mat</p>
-          <p style="font-size:12px;color:var(--pink-muted);margin:2px 0 0;">${fechaTexto} · ${horaTexto}</p>
-        </div>
-        <div style="text-align:right;">
-          <p style="font-size:12px;color:var(--text-muted);margin:0 0 6px;">${inscritas.length}/${s.cupo_maximo} lugares</p>
-          <button class="btn-sm" ${yaInscrita ? 'disabled' : ''} onclick="agendarClase('${s.id}')">${yaInscrita ? 'Ya agendada' : 'Agendar'}</button>
-        </div>`;
-    }
-    cont.appendChild(div);
+    porFecha[fecha].forEach(s => {
+      const inscritas = (inscripciones || []).filter(i => i.sesion_id === s.id);
+      const yaInscrita = inscritas.some(i => i.clienta_id === miId);
+      const horaTexto = s.hora.slice(0,5);
+
+      const div = document.createElement('div');
+      div.className = 'clase-card' + (s.estado === 'cancelada' ? ' cancelada' : '');
+
+      if(s.estado === 'cancelada'){
+        div.innerHTML = `
+          <div>
+            <p style="font-weight:500;font-size:14px;margin:0;">Funcional + Mat</p>
+            <p style="font-size:12px;margin:2px 0 0;font-weight:500;">${horaTexto} · cancelada, faltó cupo mínimo</p>
+          </div>
+          <div><button class="btn-sm" style="background:#fff;border-color:#fff;" onclick="mostrarPantalla('agendar')">Elegir otra</button></div>`;
+      } else {
+        div.innerHTML = `
+          <div>
+            <p style="font-weight:500;font-size:14px;margin:0;color:var(--text-dark);">Funcional + Mat</p>
+            <p style="font-size:12px;color:var(--pink-muted);margin:2px 0 0;">${horaTexto}</p>
+          </div>
+          <div style="text-align:right;">
+            <p style="font-size:12px;color:var(--text-muted);margin:0 0 6px;">${inscritas.length}/${s.cupo_maximo} lugares</p>
+            <button class="btn-sm" ${yaInscrita ? 'disabled' : ''} onclick="agendarClase('${s.id}')">${yaInscrita ? 'Ya agendada' : 'Agendar'}</button>
+          </div>`;
+      }
+      cont.appendChild(div);
+    });
   });
 
   // Estado de membresía
@@ -484,6 +515,58 @@ async function cargarPanel(){
 
   await cargarSelectorSesiones();
   await cargarHorarios();
+  await cargarSelectorClientas();
+}
+
+async function cargarSelectorClientas(){
+  const { data: clientas } = await sb.from('profiles').select('id, nombre_completo').eq('rol', 'clienta').order('nombre_completo');
+  const sel = document.getElementById('select-clienta-pago');
+  sel.innerHTML = '';
+  (clientas || []).forEach(c => {
+    const opt = document.createElement('option');
+    opt.value = c.id;
+    opt.textContent = c.nombre_completo || '(sin nombre)';
+    sel.appendChild(opt);
+  });
+
+  // Precarga la fecha de vencimiento sugerida: un mes a partir de hoy
+  const hoy = new Date();
+  const vencimiento = new Date(hoy.getFullYear(), hoy.getMonth() + 1, hoy.getDate());
+  document.getElementById('vencimiento-efectivo').value = vencimiento.toISOString().slice(0,10);
+}
+
+async function registrarPagoEfectivo(){
+  const clientaId = document.getElementById('select-clienta-pago').value;
+  const monto = parseFloat(document.getElementById('monto-efectivo').value);
+  const vencimiento = document.getElementById('vencimiento-efectivo').value;
+  const msg = document.getElementById('pago-efectivo-msg');
+  msg.textContent = '';
+
+  if(!clientaId){ msg.textContent = 'Selecciona una clienta.'; msg.className='msg error'; return; }
+  if(!monto || monto <= 0){ msg.textContent = 'Escribe un monto válido.'; msg.className='msg error'; return; }
+  if(!vencimiento){ msg.textContent = 'Escribe la fecha de vencimiento.'; msg.className='msg error'; return; }
+
+  const hoy = new Date().toISOString().slice(0,10);
+
+  const { error: errorMembresia } = await sb.from('membresias').insert({
+    clienta_id: clientaId,
+    fecha_pago: hoy,
+    fecha_vencimiento: vencimiento,
+    monto: monto
+  });
+  if(errorMembresia){ msg.textContent = errorMembresia.message; msg.className='msg error'; return; }
+
+  const { error: errorPago } = await sb.from('pagos').insert({
+    clienta_id: clientaId,
+    monto: monto,
+    estado: 'aprobado',
+    referencia_mercadopago: 'efectivo'
+  });
+  if(errorPago){ msg.textContent = errorPago.message; msg.className='msg error'; return; }
+
+  msg.textContent = 'Pago registrado. La clienta ya puede agendar sus clases.';
+  msg.className = 'msg ok';
+  document.getElementById('monto-efectivo').value = '';
 }
 
 async function cargarSelectorSesiones(){
@@ -529,10 +612,28 @@ async function cargarHorarios(){
   const cont = document.getElementById('lista-horarios');
   if(!horarios || horarios.length === 0){ cont.innerHTML = '<p class="label" style="padding:12px;">Aún no hay horarios.</p>'; return; }
   cont.innerHTML = horarios.map(h => `
-    <div class="fila">
-      <span style="color:var(--text-dark);">${h.hora.slice(0,5)} · min ${h.cupo_minimo} / max ${h.cupo_maximo}</span>
-      <button class="icon-btn" onclick="borrarHorario('${h.id}')">&times;</button>
+    <div class="fila" style="flex-wrap:wrap; gap:6px;">
+      <span style="color:var(--text-dark); min-width:60px;">${h.hora.slice(0,5)}</span>
+      <span style="display:flex; align-items:center; gap:4px; font-size:11px; color:var(--text-muted);">
+        min <input type="number" min="1" value="${h.cupo_minimo}" id="min-${h.id}" style="width:44px; padding:4px 6px;" />
+        max <input type="number" min="1" value="${h.cupo_maximo}" id="max-${h.id}" style="width:44px; padding:4px 6px;" />
+      </span>
+      <div style="display:flex; gap:4px;">
+        <button class="btn-sm" style="padding:3px 8px;" onclick="guardarHorario('${h.id}')">Guardar</button>
+        <button class="icon-btn" onclick="borrarHorario('${h.id}')">&times;</button>
+      </div>
     </div>`).join('');
+}
+
+async function guardarHorario(id){
+  const min = parseInt(document.getElementById('min-' + id).value);
+  const max = parseInt(document.getElementById('max-' + id).value);
+  const msg = document.getElementById('panel-msg');
+  if(min > max){ msg.textContent = 'El mínimo no puede ser mayor que el máximo.'; msg.className='msg error'; return; }
+  const { error } = await sb.from('horarios').update({ cupo_minimo: min, cupo_maximo: max }).eq('id', id);
+  if(error){ msg.textContent = error.message; msg.className='msg error'; return; }
+  msg.textContent = 'Horario actualizado.';
+  msg.className = 'msg ok';
 }
 
 async function agregarHorario(){
