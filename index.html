@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ARTfit</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root{
+    --pink: #C98F8C;
+    --pink-dark: #B07975;
+    --pink-light: #FBF1F0;
+    --pink-lighter: #F7E4E2;
+    --pink-border: #F0DAD8;
+    --pink-border-light: #F5E5E4;
+    --pink-muted: #C4A8A6;
+    --text-dark: #5A3E3C;
+    --text-muted: #9C8482;
+  }
+  *{box-sizing:border-box;}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    background:#fdf9f9;
+    margin:0;
+    padding:24px 12px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+  }
+  h1.brand{
+    font-family:Georgia,'Times New Roman',serif;
+    font-weight:500;
+    font-size:22px;
+    color:var(--pink-dark);
+    margin:0 0 4px;
+    text-align:center;
+  }
+  .nav{ display:flex; gap:6px; margin-bottom:16px; flex-wrap:wrap; max-width:420px; width:100%; }
+  .nav-btn{
+    flex:1; min-width:90px; font-size:12px; padding:8px;
+    background:var(--pink-light); border:1px solid var(--pink-border);
+    border-radius:8px; cursor:pointer; color:var(--text-muted);
+  }
+  .nav-btn.active{ border-color:var(--pink); color:var(--pink-dark); font-weight:500; background:var(--pink-lighter); }
+  .phone{
+    background:#fff; border-radius:14px; padding:1.5rem; max-width:420px; width:100%;
+    border:1px solid var(--pink-border); box-shadow:0 4px 20px rgba(0,0,0,0.04);
+  }
+  .screen{ display:none; }
+  .screen.active{ display:block; }
+  input, select{
+    font-size:14px; padding:8px 10px; border:1px solid var(--pink-border);
+    border-radius:8px; font-family:inherit; color:var(--text-dark);
+  }
+  button{ font-family:inherit; }
+  .btn-primary{
+    width:100%; background:var(--pink); color:#fff; border:none;
+    border-radius:8px; padding:11px; font-size:14px; font-weight:500; cursor:pointer;
+  }
+  .btn-primary:disabled{ opacity:0.5; cursor:not-allowed; }
+  .btn-sm{
+    font-size:12px; padding:5px 10px; background:#fff; border:1px solid var(--pink);
+    color:var(--pink-dark); border-radius:8px; cursor:pointer;
+  }
+  .clase-card{
+    display:flex; justify-content:space-between; align-items:center;
+    background:var(--pink-light); border-radius:8px; padding:10px 12px; margin-bottom:8px;
+  }
+  .clase-card.cancelada{ background:var(--pink); border:1px solid var(--pink-dark); }
+  .clase-card.cancelada p{ color:#fff !important; }
+  .fila{
+    display:flex; justify-content:space-between; align-items:center;
+    padding:8px 12px; font-size:13px; border-bottom:1px solid var(--pink-border-light);
+  }
+  .fila:last-child{ border-bottom:none; }
+  .lista{ border:1px solid var(--pink-border); border-radius:8px; overflow:hidden; margin-bottom:10px; }
+  .label{ font-size:13px; color:var(--text-muted); margin:0 0 8px; }
+  .icon-btn{
+    font-size:18px; line-height:1; color:var(--pink-muted); cursor:pointer;
+    background:none; border:none; padding:2px 6px;
+  }
+  .icon-btn:hover{ color:var(--pink-dark); }
+  .msg{ font-size:12px; text-align:center; margin-top:10px; }
+  .msg.error{ color:#B0453F; }
+  .msg.ok{ color:#4E8A5B; }
+  .top-user{
+    display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;
+  }
+</style>
+</head>
+<body>
+
+<div class="nav" id="nav-auth">
+  <button class="nav-btn active" data-screen="registro">Registro</button>
+  <button class="nav-btn" data-screen="login">Login</button>
+</div>
+
+<div class="nav" id="nav-app" style="display:none;"></div>
+
+<div class="phone">
+
+  <!-- REGISTRO -->
+  <div id="screen-registro" class="screen active">
+    <div style="text-align:center;margin-bottom:1.5rem;">
+      <h1 class="brand">ARTfit</h1>
+      <p style="font-size:13px;color:var(--text-muted);margin:10px 0 0;">Crea tu cuenta</p>
+    </div>
+    <label style="font-size:13px;color:var(--text-muted);display:block;margin-bottom:4px;">Nombre completo</label>
+    <input type="text" id="reg-nombre" placeholder="Ana García" style="width:100%;margin-bottom:12px;" />
+    <label style="font-size:13px;color:var(--text-muted);display:block;margin-bottom:4px;">Correo electrónico</label>
+    <input type="email" id="reg-email" placeholder="ana@correo.com" style="width:100%;margin-bottom:12px;" />
+    <label style="font-size:13px;color:var(--text-muted);display:block;margin-bottom:4px;">Contraseña</label>
+    <input type="password" id="reg-password" placeholder="mínimo 6 caracteres" style="width:100%;margin-bottom:16px;" />
+    <button class="btn-primary" onclick="registrar()">Crear cuenta</button>
+    <p id="registro-msg" class="msg"></p>
+    <p style="font-size:12px;color:var(--text-muted);text-align:center;margin:12px 0 0;">
+      ¿Ya tienes cuenta? <span style="color:var(--pink-dark);cursor:pointer;" onclick="mostrarPantalla('login')">Inicia sesión</span>
+    </p>
+  </div>
+
+  <!-- LOGIN -->
+  <div id="screen-login" class="screen">
+    <div style="text-align:center;margin-bottom:1.5rem;">
+      <h1 class="brand">ARTfit</h1>
+      <p style="font-size:12px;color:var(--pink);margin:2px 0 0;letter-spacing:0.5px;">funcional y pilates</p>
+      <p style="font-size:13px;color:var(--text-muted);margin:10px 0 0;">Ingresa a tu cuenta</p>
+    </div>
+    <label style="font-size:13px;color:var(--text-muted);display:block;margin-bottom:4px;">Correo electrónico</label>
+    <input type="email" id="login-email" placeholder="ana@correo.com" style="width:100%;margin-bottom:12px;" />
+    <label style="font-size:13px;color:var(--text-muted);display:block;margin-bottom:4px;">Contraseña</label>
+    <input type="password" id="login-password" placeholder="••••••••" style="width:100%;margin-bottom:16px;" />
+    <button class="btn-primary" onclick="iniciarSesion()">Entrar</button>
+    <p id="login-msg" class="msg"></p>
+    <p style="font-size:12px;color:var(--text-muted);text-align:center;margin:12px 0 0;">
+      ¿No tienes cuenta? <span style="color:var(--pink-dark);cursor:pointer;" onclick="mostrarPantalla('registro')">Regístrate</span>
+    </p>
+  </div>
+
+  <!-- AGENDAR (clienta) -->
+  <div id="screen-agendar" class="screen">
+    <div class="top-user">
+      <p id="saludo-nombre" style="font-weight:500;font-size:16px;margin:0;color:var(--text-dark);">Hola</p>
+      <span class="icon-btn" onclick="cerrarSesion()" title="Cerrar sesión">⏻</span>
+    </div>
+    <div id="estado-membresia" style="border-radius:8px;padding:8px 12px;font-size:12px;margin:8px 0 16px;"></div>
+    <p class="label">Clases disponibles</p>
+    <div id="lista-sesiones"><p class="label">Cargando...</p></div>
+  </div>
+
+  <!-- PAGOS (clienta) -->
+  <div id="screen-pagos" class="screen">
+    <p style="font-weight:500;font-size:16px;margin:0 0 4px;color:var(--text-dark);">Mi membresía</p>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
+      <button class="icon-btn" onclick="cambiarMes(-1)" style="font-size:16px;">‹</button>
+      <p id="plan-mes" style="font-size:12px;color:var(--text-muted);margin:0;text-align:center;"></p>
+      <button class="icon-btn" onclick="cambiarMes(1)" style="font-size:16px;">›</button>
+    </div>
+    <div id="tarjeta-membresia" style="background:var(--pink-light);border-radius:12px;padding:16px;margin-bottom:16px;"></div>
+    <button class="btn-primary" onclick="pagarMercadoPago()" style="margin-bottom:20px;">Pagar con Mercado Pago</button>
+    <p class="label">Historial de pagos</p>
+    <div id="historial-pagos" class="lista"><p class="label" style="padding:12px;">Sin pagos registrados</p></div>
+  </div>
+
+  <!-- PANEL DUEÑA -->
+  <div id="screen-panel" class="screen">
+    <div class="top-user">
+      <p style="font-weight:500;font-size:16px;margin:0;color:var(--text-dark);">Panel de la dueña</p>
+      <span class="icon-btn" onclick="cerrarSesion()" title="Cerrar sesión">⏻</span>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;">
+      <div style="background:var(--pink-light);border-radius:8px;padding:10px;">
+        <p style="font-size:12px;color:var(--text-muted);margin:0;">Clientas activas</p>
+        <p id="stat-activas" style="font-size:20px;font-weight:500;margin:2px 0 0;color:var(--text-dark);">–</p>
+      </div>
+      <div style="background:var(--pink-light);border-radius:8px;padding:10px;">
+        <p style="font-size:12px;color:var(--text-muted);margin:0;">Membresías vencidas</p>
+        <p id="stat-vencidas" style="font-size:20px;font-weight:500;color:var(--pink);margin:2px 0 0;">–</p>
+      </div>
+    </div>
+
+    <p class="label">Clases próximas</p>
+    <select id="selector-sesion" style="width:100%;margin-bottom:10px;" onchange="cargarInscritasSesion()"></select>
+    <div id="lista-inscritas" class="lista"><p class="label" style="padding:12px;">Selecciona una clase</p></div>
+
+    <p class="label">Horarios de clases (lunes a viernes)</p>
+    <div class="lista" id="lista-horarios"></div>
+    <div style="display:flex;gap:8px;margin-bottom:20px;">
+      <input type="time" id="nuevo-horario" style="flex:1;" />
+      <button class="btn-sm" style="white-space:nowrap;" onclick="agregarHorario()">+ Agregar</button>
+    </div>
+
+    <button class="btn-primary" onclick="generarSesionesDelMes()">Generar clases de este mes</button>
+    <p id="panel-msg" class="msg"></p>
+  </div>
+
+</div>
+
+<script>
+// =======================================================
+// CONEXIÓN A SUPABASE
+// =======================================================
+const SUPABASE_URL = 'https://laecxhhrycmuhebroepl.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxhZWN4aGhyeWNtdWhlYnJvZXBsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODUyODI1ODIsImV4cCI6MjEwMDg1ODU4Mn0.9BfbQSW5adPy-qZiCvKmDhPYjdLGCtrCqWE-3SwslhM';
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+let usuarioActual = null;   // sesión de auth
+let perfilActual = null;    // fila de profiles
+let mesActual = { anio: new Date().getFullYear(), mes: new Date().getMonth() + 1 };
+
+// =======================================================
+// NAVEGACIÓN
+// =======================================================
+function mostrarPantalla(nombre){
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById('screen-' + nombre).classList.add('active');
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.screen === nombre));
+}
+
+function construirNavApp(rol){
+  const nav = document.getElementById('nav-app');
+  nav.innerHTML = '';
+  const botones = rol === 'duena'
+    ? [{s:'panel', t:'Panel'}]
+    : [{s:'agendar', t:'Agendar'}, {s:'pagos', t:'Pagos'}];
+  botones.forEach((b, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'nav-btn' + (i === 0 ? ' active' : '');
+    btn.dataset.screen = b.s;
+    btn.textContent = b.t;
+    btn.onclick = () => { mostrarPantalla(b.s); if(b.s==='agendar') cargarSesiones(); if(b.s==='pagos') cargarMembresia(); if(b.s==='panel') cargarPanel(); };
+    nav.appendChild(btn);
+  });
+  nav.style.display = 'flex';
+  document.getElementById('nav-auth').style.display = 'none';
+}
+
+// =======================================================
+// AUTENTICACIÓN
+// =======================================================
+async function registrar(){
+  const nombre = document.getElementById('reg-nombre').value.trim();
+  const email = document.getElementById('reg-email').value.trim();
+  const password = document.getElementById('reg-password').value;
+  const msg = document.getElementById('registro-msg');
+  msg.textContent = '';
+  if(!nombre || !email || !password){ msg.textContent = 'Llena todos los campos.'; msg.className='msg error'; return; }
+
+  const { data, error } = await sb.auth.signUp({
+    email, password,
+    options: { data: { nombre_completo: nombre } }
+  });
+
+  if(error){ msg.textContent = error.message; msg.className = 'msg error'; return; }
+  msg.textContent = 'Cuenta creada. Ya puedes iniciar sesión.';
+  msg.className = 'msg ok';
+  setTimeout(() => mostrarPantalla('login'), 1200);
+}
+
+async function iniciarSesion(){
+  const email = document.getElementById('login-email').value.trim();
+  const password = document.getElementById('login-password').value;
+  const msg = document.getElementById('login-msg');
+  msg.textContent = '';
+
+  const { data, error } = await sb.auth.signInWithPassword({ email, password });
+  if(error){ msg.textContent = 'Correo o contraseña incorrectos.'; msg.className = 'msg error'; return; }
+  await cargarSesionYPerfil();
+}
+
+async function cerrarSesion(){
+  await sb.auth.signOut();
+  usuarioActual = null;
+  perfilActual = null;
+  document.getElementById('nav-app').style.display = 'none';
+  document.getElementById('nav-auth').style.display = 'flex';
+  mostrarPantalla('login');
+}
+
+async function cargarSesionYPerfil(){
+  const { data: { session } } = await sb.auth.getSession();
+  if(!session){ return; }
+  usuarioActual = session.user;
+
+  const { data: perfil, error } = await sb.from('profiles').select('*').eq('id', usuarioActual.id).single();
+  if(error || !perfil){ return; }
+  perfilActual = perfil;
+
+  construirNavApp(perfil.rol);
+  document.getElementById('saludo-nombre').textContent = 'Hola, ' + (perfil.nombre_completo || '');
+
+  if(perfil.rol === 'duena'){
+    mostrarPantalla('panel');
+    cargarPanel();
+  } else {
+    mostrarPantalla('agendar');
+    cargarSesiones();
+  }
+}
+
+// =======================================================
+// CLIENTA · AGENDAR
+// =======================================================
+async function cargarSesiones(){
+  const hoy = new Date().toISOString().slice(0,10);
+  const { data: sesiones, error } = await sb
+    .from('sesiones')
+    .select('*')
+    .gte('fecha', hoy)
+    .order('fecha', { ascending: true })
+    .order('hora', { ascending: true })
+    .limit(20);
+
+  const cont = document.getElementById('lista-sesiones');
+  if(error || !sesiones){ cont.innerHTML = '<p class="label">No se pudieron cargar las clases.</p>'; return; }
+  if(sesiones.length === 0){ cont.innerHTML = '<p class="label">Aún no hay clases generadas este mes. Pide a la dueña que las genere desde su panel.</p>'; return; }
+
+  const idsSesiones = sesiones.map(s => s.id);
+  const { data: inscripciones } = await sb
+    .from('inscripciones')
+    .select('*')
+    .in('sesion_id', idsSesiones)
+    .eq('estado', 'confirmada');
+
+  const { data: { session } } = await sb.auth.getSession();
+  const miId = session.user.id;
+
+  cont.innerHTML = '';
+  sesiones.forEach(s => {
+    const inscritas = (inscripciones || []).filter(i => i.sesion_id === s.id);
+    const yaInscrita = inscritas.some(i => i.clienta_id === miId);
+    const fechaTexto = new Date(s.fecha + 'T00:00:00').toLocaleDateString('es-MX', { weekday:'long', day:'numeric', month:'short' });
+    const horaTexto = s.hora.slice(0,5);
+
+    const div = document.createElement('div');
+    div.className = 'clase-card' + (s.estado === 'cancelada' ? ' cancelada' : '');
+
+    if(s.estado === 'cancelada'){
+      div.innerHTML = `
+        <div>
+          <p style="font-weight:500;font-size:14px;margin:0;">Funcional + Mat</p>
+          <p style="font-size:12px;margin:2px 0 0;font-weight:500;">${fechaTexto} · ${horaTexto} · cancelada, faltó cupo mínimo</p>
+        </div>
+        <div><button class="btn-sm" style="background:#fff;border-color:#fff;" onclick="mostrarPantalla('agendar')">Elegir otra</button></div>`;
+    } else {
+      div.innerHTML = `
+        <div>
+          <p style="font-weight:500;font-size:14px;margin:0;color:var(--text-dark);">Funcional + Mat</p>
+          <p style="font-size:12px;color:var(--pink-muted);margin:2px 0 0;">${fechaTexto} · ${horaTexto}</p>
+        </div>
+        <div style="text-align:right;">
+          <p style="font-size:12px;color:var(--text-muted);margin:0 0 6px;">${inscritas.length}/${s.cupo_maximo} lugares</p>
+          <button class="btn-sm" ${yaInscrita ? 'disabled' : ''} onclick="agendarClase('${s.id}')">${yaInscrita ? 'Ya agendada' : 'Agendar'}</button>
+        </div>`;
+    }
+    cont.appendChild(div);
+  });
+
+  // Estado de membresía
+  const { data: activa } = await sb.rpc('membresia_activa', { p_clienta: miId });
+  const box = document.getElementById('estado-membresia');
+  if(activa){
+    box.style.background = 'var(--pink-light)';
+    box.style.color = 'var(--pink-dark)';
+    box.textContent = '✓ Membresía activa';
+  } else {
+    box.style.background = 'var(--pink)';
+    box.style.color = '#fff';
+    box.textContent = 'Tu membresía está vencida. Ve a la pestaña Pagos para renovarla.';
+  }
+}
+
+async function agendarClase(sesionId){
+  const { data: { session } } = await sb.auth.getSession();
+  const miId = session.user.id;
+
+  const { data: activa } = await sb.rpc('membresia_activa', { p_clienta: miId });
+  if(!activa){
+    alert('Tu membresía está vencida. Ve a la pestaña de Pagos para renovarla antes de agendar.');
+    return;
+  }
+
+  const { error } = await sb.from('inscripciones').insert({ sesion_id: sesionId, clienta_id: miId });
+  if(error){ alert('No se pudo agendar: ' + error.message); return; }
+  cargarSesiones();
+}
+
+// =======================================================
+// CLIENTA · PAGOS
+// =======================================================
+const nombresMes = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+
+function contarDiasHabiles(anio, mes){
+  const totalDias = new Date(anio, mes, 0).getDate();
+  let contador = 0;
+  for(let dia = 1; dia <= totalDias; dia++){
+    const diaSemana = new Date(anio, mes - 1, dia).getDay();
+    if(diaSemana !== 0 && diaSemana !== 6) contador++;
+  }
+  return contador;
+}
+
+function actualizarPlanMes(){
+  const clases = contarDiasHabiles(mesActual.anio, mesActual.mes);
+  document.getElementById('plan-mes').textContent =
+    `Plan mensual · ${nombresMes[mesActual.mes - 1]} ${mesActual.anio} · ${clases} clases (lun-vie)`;
+}
+
+function cambiarMes(delta){
+  mesActual.mes += delta;
+  if(mesActual.mes > 12){ mesActual.mes = 1; mesActual.anio++; }
+  if(mesActual.mes < 1){ mesActual.mes = 12; mesActual.anio--; }
+  actualizarPlanMes();
+}
+
+async function cargarMembresia(){
+  actualizarPlanMes();
+  const { data: { session } } = await sb.auth.getSession();
+  const miId = session.user.id;
+
+  const { data: membresias } = await sb
+    .from('membresias')
+    .select('*')
+    .eq('clienta_id', miId)
+    .order('fecha_vencimiento', { ascending: false })
+    .limit(1);
+
+  const tarjeta = document.getElementById('tarjeta-membresia');
+  if(membresias && membresias.length > 0){
+    const m = membresias[0];
+    const vencida = new Date(m.fecha_vencimiento) < new Date();
+    tarjeta.innerHTML = `
+      <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
+        <span style="font-size:13px;color:var(--text-muted);">Estado</span>
+        <span style="font-size:13px;color:${vencida ? 'var(--pink)' : '#4E8A5B'};font-weight:500;">${vencida ? 'Vencida' : 'Vence el ' + m.fecha_vencimiento}</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;">
+        <span style="font-size:13px;color:var(--text-muted);">Último pago</span>
+        <span style="font-size:18px;color:var(--text-dark);font-weight:500;">$${m.monto} MXN</span>
+      </div>`;
+  } else {
+    tarjeta.innerHTML = '<p style="font-size:13px;color:var(--text-muted);margin:0;">Aún no tienes ningún pago registrado.</p>';
+  }
+
+  const { data: pagos } = await sb.from('pagos').select('*').eq('clienta_id', miId).order('fecha', { ascending: false }).limit(6);
+  const hist = document.getElementById('historial-pagos');
+  if(pagos && pagos.length > 0){
+    hist.innerHTML = pagos.map(p => `
+      <div class="fila">
+        <div>
+          <p style="margin:0;font-size:13px;color:var(--text-dark);">Pago</p>
+          <p style="margin:2px 0 0;font-size:11px;color:var(--pink-muted);">${new Date(p.fecha).toLocaleDateString('es-MX')}</p>
+        </div>
+        <span style="font-size:13px;color:var(--text-dark);">$${p.monto} · ${p.estado}</span>
+      </div>`).join('');
+  } else {
+    hist.innerHTML = '<p class="label" style="padding:12px;">Sin pagos registrados</p>';
+  }
+}
+
+function pagarMercadoPago(){
+  alert('El botón de pago con Mercado Pago se activa en cuanto conectemos las credenciales de la cuenta de negocio de la dueña (Public Key y Access Token). Avísame cuando las tengas y lo dejamos funcionando.');
+}
+
+// =======================================================
+// DUEÑA · PANEL
+// =======================================================
+async function cargarPanel(){
+  const { count: totalClientas } = await sb.from('profiles').select('*', { count: 'exact', head: true }).eq('rol', 'clienta');
+  document.getElementById('stat-activas').textContent = totalClientas ?? 0;
+
+  const hoy = new Date().toISOString().slice(0,10);
+  const { data: vencidas } = await sb.rpc('membresia_activa', { p_clienta: '00000000-0000-0000-0000-000000000000' }).catch(() => ({ data: null }));
+  // Conteo simple de membresías vencidas (clientas sin membresía vigente)
+  const { data: clientas } = await sb.from('profiles').select('id').eq('rol', 'clienta');
+  let vencidasCount = 0;
+  if(clientas){
+    for(const c of clientas){
+      const { data: activa } = await sb.rpc('membresia_activa', { p_clienta: c.id });
+      if(!activa) vencidasCount++;
+    }
+  }
+  document.getElementById('stat-vencidas').textContent = vencidasCount;
+
+  await cargarSelectorSesiones();
+  await cargarHorarios();
+}
+
+async function cargarSelectorSesiones(){
+  const hoy = new Date().toISOString().slice(0,10);
+  const { data: sesiones } = await sb.from('sesiones').select('*').gte('fecha', hoy).order('fecha').order('hora').limit(30);
+  const sel = document.getElementById('selector-sesion');
+  sel.innerHTML = '';
+  (sesiones || []).forEach(s => {
+    const opt = document.createElement('option');
+    opt.value = s.id;
+    opt.textContent = `${s.fecha} · ${s.hora.slice(0,5)} · ${s.estado}`;
+    sel.appendChild(opt);
+  });
+  if(sesiones && sesiones.length > 0) cargarInscritasSesion();
+}
+
+async function cargarInscritasSesion(){
+  const sesionId = document.getElementById('selector-sesion').value;
+  const cont = document.getElementById('lista-inscritas');
+  if(!sesionId){ cont.innerHTML = '<p class="label" style="padding:12px;">No hay clases próximas.</p>'; return; }
+
+  const { data: inscripciones } = await sb
+    .from('inscripciones')
+    .select('clienta_id, profiles(nombre_completo)')
+    .eq('sesion_id', sesionId)
+    .eq('estado', 'confirmada');
+
+  if(!inscripciones || inscripciones.length === 0){
+    cont.innerHTML = '<p class="label" style="padding:12px;">Nadie inscrita aún.</p>';
+    return;
+  }
+
+  let filas = '';
+  for(const i of inscripciones){
+    const { data: activa } = await sb.rpc('membresia_activa', { p_clienta: i.clienta_id });
+    filas += `<div class="fila"><span style="color:var(--text-dark);">${i.profiles?.nombre_completo || '—'}</span><span style="color:${activa ? 'var(--pink-dark)' : 'var(--pink)'};font-size:12px;">${activa ? 'al día' : 'vencida'}</span></div>`;
+  }
+  cont.innerHTML = filas;
+}
+
+async function cargarHorarios(){
+  const { data: horarios } = await sb.from('horarios').select('*').order('hora');
+  const cont = document.getElementById('lista-horarios');
+  if(!horarios || horarios.length === 0){ cont.innerHTML = '<p class="label" style="padding:12px;">Aún no hay horarios.</p>'; return; }
+  cont.innerHTML = horarios.map(h => `
+    <div class="fila">
+      <span style="color:var(--text-dark);">${h.hora.slice(0,5)} · min ${h.cupo_minimo} / max ${h.cupo_maximo}</span>
+      <button class="icon-btn" onclick="borrarHorario('${h.id}')">&times;</button>
+    </div>`).join('');
+}
+
+async function agregarHorario(){
+  const input = document.getElementById('nuevo-horario');
+  if(!input.value) return;
+  const { error } = await sb.from('horarios').insert({ hora: input.value, cupo_maximo: 8, cupo_minimo: 3 });
+  const msg = document.getElementById('panel-msg');
+  if(error){ msg.textContent = error.message; msg.className='msg error'; return; }
+  input.value = '';
+  cargarHorarios();
+}
+
+async function borrarHorario(id){
+  await sb.from('horarios').delete().eq('id', id);
+  cargarHorarios();
+}
+
+async function generarSesionesDelMes(){
+  const ahora = new Date();
+  const { error } = await sb.rpc('generar_sesiones_mes', { p_anio: ahora.getFullYear(), p_mes: ahora.getMonth() + 1 });
+  const msg = document.getElementById('panel-msg');
+  if(error){ msg.textContent = error.message; msg.className = 'msg error'; return; }
+  msg.textContent = 'Clases del mes generadas correctamente.';
+  msg.className = 'msg ok';
+  cargarSelectorSesiones();
+}
+
+// =======================================================
+// INICIO
+// =======================================================
+cargarSesionYPerfil();
+</script>
+
+</body>
+</html>
