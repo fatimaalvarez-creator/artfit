@@ -127,8 +127,8 @@
       <p style="font-size:12px;color:var(--pink);margin:2px 0 0;letter-spacing:0.5px;">funcional y pilates</p>
       <p style="font-size:13px;color:var(--text-muted);margin:10px 0 0;">Ingresa a tu cuenta</p>
     </div>
-    <label style="font-size:13px;color:var(--text-muted);display:block;margin-bottom:4px;">Correo electrónico</label>
-    <input type="email" id="login-email" placeholder="ana@correo.com" style="width:100%;margin-bottom:12px;" />
+    <label style="font-size:13px;color:var(--text-muted);display:block;margin-bottom:4px;">Correo electrónico o nombre</label>
+    <input type="text" id="login-email" placeholder="ana@correo.com o Ana García" style="width:100%;margin-bottom:12px;" />
     <label style="font-size:13px;color:var(--text-muted);display:block;margin-bottom:4px;">Contraseña</label>
     <input type="password" id="login-password" placeholder="••••••••" style="width:100%;margin-bottom:16px;" />
     <button class="btn-primary" onclick="iniciarSesion()">Entrar</button>
@@ -275,13 +275,25 @@ async function registrar(){
 }
 
 async function iniciarSesion(){
-  const email = document.getElementById('login-email').value.trim();
+  const entrada = document.getElementById('login-email').value.trim();
   const password = document.getElementById('login-password').value;
   const msg = document.getElementById('login-msg');
   msg.textContent = '';
 
+  let email = entrada;
+  if(!entrada.includes('@')){
+    // No parece correo: lo tratamos como nombre y buscamos su correo real
+    const { data: correoEncontrado, error: errorBusqueda } = await sb.rpc('buscar_email_login', { p_texto: entrada });
+    if(errorBusqueda || !correoEncontrado){
+      msg.textContent = 'No encontramos una cuenta con ese nombre.';
+      msg.className = 'msg error';
+      return;
+    }
+    email = correoEncontrado;
+  }
+
   const { data, error } = await sb.auth.signInWithPassword({ email, password });
-  if(error){ msg.textContent = 'Correo o contraseña incorrectos.'; msg.className = 'msg error'; return; }
+  if(error){ msg.textContent = 'Correo, nombre o contraseña incorrectos.'; msg.className = 'msg error'; return; }
   await cargarSesionYPerfil();
 }
 
