@@ -212,7 +212,7 @@
     <div style="display:flex; gap:8px; margin-bottom:8px;">
       <div style="flex:1;">
         <label style="font-size:11px;color:var(--text-muted);display:block;margin-bottom:2px;">Monto</label>
-        <input type="number" id="monto-efectivo" placeholder="600" style="width:100%;" />
+        <input type="number" id="monto-efectivo" placeholder="800" style="width:100%;" />
       </div>
       <div style="flex:1;">
         <label style="font-size:11px;color:var(--text-muted);display:block;margin-bottom:2px;">Vence</label>
@@ -610,13 +610,12 @@ function pagarMercadoPago(){
 // DUEÑA · PANEL
 // =======================================================
 async function cargarPanel(){
-  const { count: totalClientas } = await sb.from('profiles').select('*', { count: 'exact', head: true }).eq('rol', 'clienta');
+  const { count: totalClientas } = await sb.from('profiles').select('*', { count: 'exact', head: true }).neq('rol', 'duena');
   document.getElementById('stat-activas').textContent = totalClientas ?? 0;
 
   const hoy = new Date().toISOString().slice(0,10);
-  const { data: vencidas } = await sb.rpc('membresia_activa', { p_clienta: '00000000-0000-0000-0000-000000000000' }).catch(() => ({ data: null }));
   // Conteo simple de membresías vencidas (clientas sin membresía vigente)
-  const { data: clientas } = await sb.from('profiles').select('id').eq('rol', 'clienta');
+  const { data: clientas } = await sb.from('profiles').select('id').neq('rol', 'duena');
   let vencidasCount = 0;
   if(clientas){
     for(const c of clientas){
