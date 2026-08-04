@@ -160,7 +160,17 @@
       <button class="icon-btn" onclick="cambiarMes(1)" style="font-size:16px;">›</button>
     </div>
     <div id="tarjeta-membresia" style="background:var(--pink-light);border-radius:12px;padding:16px;margin-bottom:16px;"></div>
+
+    <p class="label">Elige tu plan</p>
+    <select id="plan-clienta" style="width:100%; margin-bottom:12px;">
+      <option value="mensualidad" data-monto="600">Mensualidad — $600</option>
+      <option value="quincena" data-monto="400">Quincena — $400</option>
+      <option value="semana" data-monto="180">Semana — $180</option>
+      <option value="clase_suelta" data-monto="100">Clase suelta — $100</option>
+    </select>
+
     <button class="btn-primary" onclick="pagarMercadoPago()" style="margin-bottom:20px;">Pagar con Mercado Pago</button>
+    <p id="pago-msg" class="msg"></p>
     <p class="label">Historial de pagos</p>
     <div id="historial-pagos" class="lista"><p class="label" style="padding:12px;">Sin pagos registrados</p></div>
   </div>
@@ -203,10 +213,10 @@
     <label style="font-size:11px;color:var(--text-muted);display:block;margin-bottom:2px;">Tipo de plan</label>
     <select id="tipo-plan-efectivo" style="width:100%; margin-bottom:8px;" onchange="aplicarPlanEfectivo()">
       <option value="mensualidad" data-monto="600" data-dias="30">Mensualidad — $600</option>
-      <option value="3dias" data-monto="450" data-dias="30">Paquete 3 días/semana — $450</option>
-      <option value="2dias" data-monto="350" data-dias="30">Paquete 2 días/semana — $350</option>
+      <option value="quincena" data-monto="400" data-dias="15">Quincena — $400</option>
       <option value="semana" data-monto="180" data-dias="7">Semana — $180</option>
-      <option value="clase_suelta" data-monto="80" data-dias="1">Clase suelta — $80</option>
+      <option value="clase_suelta" data-monto="100" data-dias="1">Clase suelta — $100</option>
+      <option value="clase_prueba" data-monto="0" data-dias="1">Clase de prueba — gratis</option>
     </select>
 
     <div style="display:flex; gap:8px; margin-bottom:8px;">
@@ -395,7 +405,7 @@ function limiteReserva(fecha){
 
 async function cargarSesiones(){
   const hoy = new Date().toISOString().slice(0,10);
-  const { data: sesiones, error } = await sb
+  const { data: sesionesRaw, error } = await sb
     .from('sesiones')
     .select('*')
     .gte('fecha', hoy)
@@ -404,8 +414,16 @@ async function cargarSesiones(){
     .limit(60);
 
   const cont = document.getElementById('lista-sesiones');
-  if(error || !sesiones){ cont.innerHTML = '<p class="label">No se pudieron cargar las clases.</p>'; return; }
-  if(sesiones.length === 0){ cont.innerHTML = '<p class="label">Aún no hay clases generadas este mes. Pide a la dueña que las genere desde su panel.</p>'; return; }
+  if(error || !sesionesRaw){ cont.innerHTML = '<p class="label">No se pudieron cargar las clases.</p>'; return; }
+
+  // Filtrar clases que ya pasaron: si es hoy y la hora ya se cumplió, ocultarla
+  const ahoraFiltro = new Date();
+  const sesiones = sesionesRaw.filter(s => {
+    const inicio = new Date(s.fecha + 'T' + s.hora);
+    return inicio > ahoraFiltro;
+  });
+
+  if(sesiones.length === 0){ cont.innerHTML = '<p class="label">Aún no hay clases disponibles. Pide a la dueña que las genere desde su panel.</p>'; return; }
 
   const idsSesiones = sesiones.map(s => s.id);
   const { data: inscripciones } = await sb
@@ -602,9 +620,56 @@ async function cargarMembresia(){
   }
 }
 
-function pagarMercadoPago(){
-  alert('El botón de pago con Mercado Pago se activa en cuanto conectemos las credenciales de la cuenta de negocio de la dueña (Public Key y Access Token). Avísame cuando las tengas y lo dejamos funcionando.');
+async function pagarMercadoPago(){
+  const msg = document.getElementById('pago-msg');
+  msg.textContent = 'Preparando pago...';
+  msg.className = 'msg';
+
+  const { data: { session } } = await sb.auth.getSession();
+  if(!session){ msg.textContent = 'Vuelve a iniciar sesión.'; msg.className = 'msg error'; return; }
+
+  const select = document.getElementById('plan-clienta');
+  const opcion = select.options[select.selectedIndex];
+  const tipoPlan = select.value;
+  const monto = Number(opcion.dataset.monto);
+  const descripcion = opcion.textContent;
+
+  try{
+    const { data, error } = await sb.functions.invoke('mercadopago_crear_pago', {
+      body: {
+        tipo_plan: tipoPlan,
+        monto,
+        descripcion,
+        clienta_id: session.user.id,
+        email_clienta: session.user.email,
+      }
+    });
+    if(error) throw error;
+    if(!data?.init_point) throw new Error('No se recibió el link de pago.');
+    // Redirigir a la pantalla de Mercado Pago
+    window.location.href = data.init_point;
+  } catch(err){
+    msg.textContent = 'No se pudo iniciar el pago: ' + (err.message || err);
+    msg.className = 'msg error';
+  }
 }
+
+// Al abrir la pantalla, mostrar mensaje si la clienta viene regresando de Mercado Pago
+(function revisarRegresoDeMercadoPago(){
+  const params = new URLSearchParams(window.location.search);
+  const pago = params.get('pago');
+  if(pago){
+    setTimeout(() => {
+      const box = document.getElementById('pago-msg');
+      if(!box) return;
+      if(pago === 'exitoso'){ box.textContent = '¡Pago exitoso! Tu membresía se activará en unos segundos.'; box.className = 'msg ok'; }
+      else if(pago === 'pendiente'){ box.textContent = 'Tu pago quedó pendiente de confirmación.'; box.className = 'msg'; }
+      else if(pago === 'fallido'){ box.textContent = 'El pago no se completó. Puedes intentar de nuevo.'; box.className = 'msg error'; }
+      // limpiar la URL
+      window.history.replaceState({}, '', window.location.pathname);
+    }, 500);
+  }
+})();
 
 // =======================================================
 // DUEÑA · PANEL
@@ -667,14 +732,30 @@ function aplicarPlanEfectivo(){
 async function registrarPagoEfectivo(){
   const clientaId = document.getElementById('select-clienta-pago').value;
   const tipoPlan = document.getElementById('tipo-plan-efectivo').value;
-  const monto = parseFloat(document.getElementById('monto-efectivo').value);
+  const monto = parseFloat(document.getElementById('monto-efectivo').value) || 0;
   const vencimiento = document.getElementById('vencimiento-efectivo').value;
   const msg = document.getElementById('pago-efectivo-msg');
   msg.textContent = '';
 
   if(!clientaId){ msg.textContent = 'Selecciona una clienta.'; msg.className='msg error'; return; }
-  if(!monto || monto <= 0){ msg.textContent = 'Escribe un monto válido.'; msg.className='msg error'; return; }
+  if(tipoPlan !== 'clase_prueba' && monto <= 0){ msg.textContent = 'Escribe un monto válido.'; msg.className='msg error'; return; }
   if(!vencimiento){ msg.textContent = 'Escribe la fecha de vencimiento.'; msg.className='msg error'; return; }
+
+  // La clase de prueba solo se puede dar una vez por clienta en su vida
+  if(tipoPlan === 'clase_prueba'){
+    const { data: yaTuvo, error: errCheck } = await sb
+      .from('membresias')
+      .select('id')
+      .eq('clienta_id', clientaId)
+      .eq('tipo_plan', 'clase_prueba')
+      .limit(1);
+    if(errCheck){ msg.textContent = errCheck.message; msg.className='msg error'; return; }
+    if(yaTuvo && yaTuvo.length > 0){
+      msg.textContent = 'Esta clienta ya recibió su clase de prueba antes.';
+      msg.className = 'msg error';
+      return;
+    }
+  }
 
   const hoy = new Date().toISOString().slice(0,10);
 
@@ -687,15 +768,20 @@ async function registrarPagoEfectivo(){
   });
   if(errorMembresia){ msg.textContent = errorMembresia.message; msg.className='msg error'; return; }
 
-  const { error: errorPago } = await sb.from('pagos').insert({
-    clienta_id: clientaId,
-    monto: monto,
-    estado: 'aprobado',
-    referencia_mercadopago: 'efectivo'
-  });
-  if(errorPago){ msg.textContent = errorPago.message; msg.className='msg error'; return; }
+  // Si es clase de prueba, no registramos "pago" (no hubo dinero de por medio)
+  if(tipoPlan !== 'clase_prueba'){
+    const { error: errorPago } = await sb.from('pagos').insert({
+      clienta_id: clientaId,
+      monto: monto,
+      estado: 'aprobado',
+      referencia_mercadopago: 'efectivo'
+    });
+    if(errorPago){ msg.textContent = errorPago.message; msg.className='msg error'; return; }
+  }
 
-  msg.textContent = 'Pago registrado. La clienta ya puede agendar sus clases.';
+  msg.textContent = tipoPlan === 'clase_prueba'
+    ? 'Clase de prueba asignada. La clienta ya puede agendarla.'
+    : 'Pago registrado. La clienta ya puede agendar sus clases.';
   msg.className = 'msg ok';
   document.getElementById('monto-efectivo').value = '';
 }
@@ -736,16 +822,18 @@ async function cargarCumpleanos(){
 
 async function cargarSelectorSesiones(){
   const hoy = new Date().toISOString().slice(0,10);
-  const { data: sesiones } = await sb.from('sesiones').select('*').gte('fecha', hoy).order('fecha').order('hora').limit(30);
+  const { data: sesionesRaw } = await sb.from('sesiones').select('*').gte('fecha', hoy).order('fecha').order('hora').limit(60);
+  const ahoraFiltro = new Date();
+  const sesiones = (sesionesRaw || []).filter(s => new Date(s.fecha + 'T' + s.hora) > ahoraFiltro);
   const sel = document.getElementById('selector-sesion');
   sel.innerHTML = '';
-  (sesiones || []).forEach(s => {
+  sesiones.forEach(s => {
     const opt = document.createElement('option');
     opt.value = s.id;
     opt.textContent = `${s.fecha} · ${s.hora.slice(0,5)} · ${s.estado}`;
     sel.appendChild(opt);
   });
-  if(sesiones && sesiones.length > 0) cargarInscritasSesion();
+  if(sesiones.length > 0) cargarInscritasSesion();
 }
 
 async function cargarInscritasSesion(){
