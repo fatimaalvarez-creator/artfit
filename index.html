@@ -416,14 +416,14 @@ async function cargarSesiones(){
   const cont = document.getElementById('lista-sesiones');
   if(error || !sesionesRaw){ cont.innerHTML = '<p class="label">No se pudieron cargar las clases.</p>'; return; }
 
-  // Filtrar clases que ya pasaron: si es hoy y la hora ya se cumplió, ocultarla
+  // Filtrar clases que ya pasaron (la hora de inicio ya se cumplió)
   const ahoraFiltro = new Date();
   const sesiones = sesionesRaw.filter(s => {
     const inicio = new Date(s.fecha + 'T' + s.hora);
     return inicio > ahoraFiltro;
   });
 
-  if(sesiones.length === 0){ cont.innerHTML = '<p class="label">Aún no hay clases disponibles. Pide a la dueña que las genere desde su panel.</p>'; return; }
+  if(sesiones.length === 0){ cont.innerHTML = '<p class="label">Aún no hay clases disponibles para reservar.</p>'; return; }
 
   const idsSesiones = sesiones.map(s => s.id);
   const { data: inscripciones } = await sb
@@ -459,7 +459,6 @@ async function cargarSesiones(){
       const miInscripcionAqui = inscritas.find(i => i.clienta_id === miId);
       const yaInscrita = !!miInscripcionAqui;
       const horaTexto = s.hora.slice(0,5);
-      const reservasCerradas = ahora >= limiteReserva(s.fecha);
 
       const div = document.createElement('div');
       div.className = 'clase-card' + (s.estado === 'cancelada' ? ' cancelada' : '');
@@ -479,15 +478,6 @@ async function cargarSesiones(){
           </div>
           <div style="text-align:right;">
             <button class="btn-sm" onclick="cambiarClase('${miInscripcionAqui.id}', '${s.id}')">Cambiar</button>
-          </div>`;
-      } else if(reservasCerradas){
-        div.innerHTML = `
-          <div>
-            <p style="font-weight:500;font-size:14px;margin:0;color:var(--text-dark);">Funcional + Mat</p>
-            <p style="font-size:12px;color:var(--pink-muted);margin:2px 0 0;">${horaTexto}</p>
-          </div>
-          <div style="text-align:right;">
-            <p style="font-size:11px;color:var(--text-muted);margin:0;">Reservas cerradas</p>
           </div>`;
       } else {
         div.innerHTML = `
