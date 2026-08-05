@@ -194,7 +194,10 @@
     </div>
 
     <p class="label">Clases próximas</p>
-    <select id="selector-sesion" style="width:100%;margin-bottom:10px;" onchange="cargarInscritasSesion()"></select>
+    <select id="selector-sesion" style="width:100%;margin-bottom:8px;" onchange="cargarInscritasSesion()"></select>
+    <div style="display:flex; gap:6px; margin-bottom:10px;">
+      <button class="btn-sm" style="flex:1;" onclick="alternarEstadoSesion()" id="btn-cancelar-sesion">Cancelar esta clase</button>
+    </div>
     <div id="lista-inscritas" class="lista"><p class="label" style="padding:12px;">Selecciona una clase</p></div>
 
     <p class="label">Horarios de clases (lunes a viernes)</p>
@@ -829,7 +832,21 @@ async function cargarSelectorSesiones(){
 async function cargarInscritasSesion(){
   const sesionId = document.getElementById('selector-sesion').value;
   const cont = document.getElementById('lista-inscritas');
-  if(!sesionId){ cont.innerHTML = '<p class="label" style="padding:12px;">No hay clases próximas.</p>'; return; }
+  const btn = document.getElementById('btn-cancelar-sesion');
+  if(!sesionId){ cont.innerHTML = '<p class="label" style="padding:12px;">No hay clases próximas.</p>'; btn.style.display = 'none'; return; }
+
+  // Traer estado actual de la sesión para saber si mostrar "Cancelar" o "Reactivar"
+  const { data: sesion } = await sb.from('sesiones').select('estado').eq('id', sesionId).single();
+  if(sesion){
+    btn.style.display = 'block';
+    if(sesion.estado === 'cancelada'){
+      btn.textContent = 'Reactivar esta clase';
+      btn.style.background = '#fff';
+    } else {
+      btn.textContent = 'Cancelar esta clase';
+      btn.style.background = '#fff';
+    }
+  }
 
   const { data: inscripciones } = await sb
     .from('inscripciones')
@@ -848,6 +865,23 @@ async function cargarInscritasSesion(){
     filas += `<div class="fila"><span style="color:var(--text-dark);">${i.profiles?.nombre_completo || '—'}</span><span style="color:${activa ? 'var(--pink-dark)' : 'var(--pink)'};font-size:12px;">${activa ? 'al día' : 'vencida'}</span></div>`;
   }
   cont.innerHTML = filas;
+}
+
+async function alternarEstadoSesion(){
+  const sesionId = document.getElementById('selector-sesion').value;
+  if(!sesionId) return;
+  const { data: sesion } = await sb.from('sesiones').select('estado').eq('id', sesionId).single();
+  if(!sesion) return;
+
+  const nuevoEstado = sesion.estado === 'cancelada' ? 'abierta' : 'cancelada';
+  const mensaje = nuevoEstado === 'cancelada'
+    ? '¿Cancelar esta clase? Las clientas inscritas la verán marcada como cancelada y podrán cambiarse a otro horario.'
+    : '¿Reactivar esta clase? Volverá a estar disponible para reservar.';
+  if(!confirm(mensaje)) return;
+
+  const { error } = await sb.from('sesiones').update({ estado: nuevoEstado }).eq('id', sesionId);
+  if(error){ alert('No se pudo actualizar: ' + error.message); return; }
+  await cargarSelectorSesiones();
 }
 
 async function cargarHorarios(){
@@ -873,10 +907,23 @@ async function guardarHorario(id){
   const max = parseInt(document.getElementById('max-' + id).value);
   const msg = document.getElementById('panel-msg');
   if(min > max){ msg.textContent = 'El mínimo no puede ser mayor que el máximo.'; msg.className='msg error'; return; }
+
+  // 1) Actualizar la plantilla del horario
   const { error } = await sb.from('horarios').update({ cupo_minimo: min, cupo_maximo: max }).eq('id', id);
   if(error){ msg.textContent = error.message; msg.className='msg error'; return; }
-  msg.textContent = 'Horario actualizado.';
+
+  // 2) Actualizar todas las clases futuras generadas a partir de ese horario
+  const hoy = new Date().toISOString().slice(0,10);
+  const { error: errorSesiones } = await sb
+    .from('sesiones')
+    .update({ cupo_minimo: min, cupo_maximo: max })
+    .eq('horario_id', id)
+    .gte('fecha', hoy);
+  if(errorSesiones){ msg.textContent = 'Horario guardado, pero no se actualizaron las clases futuras: ' + errorSesiones.message; msg.className='msg error'; return; }
+
+  msg.textContent = 'Horario y clases futuras actualizadas.';
   msg.className = 'msg ok';
+  cargarSelectorSesiones();
 }
 
 async function agregarHorario(){
