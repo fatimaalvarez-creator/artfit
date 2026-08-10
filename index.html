@@ -197,11 +197,14 @@
     <div id="desglose-clientas" class="lista" style="display:none; margin-bottom:16px;"></div>
 
     <p class="label">Clases próximas</p>
-    <select id="selector-sesion" style="width:100%;margin-bottom:8px;" onchange="cargarInscritasSesion()"></select>
-    <div style="display:flex; gap:6px; margin-bottom:10px;">
-      <button class="btn-sm" style="flex:1;" onclick="alternarEstadoSesion()" id="btn-cancelar-sesion">Cancelar esta clase</button>
+    <div id="lista-sesiones-panel" style="margin-bottom:10px;"></div>
+    <select id="selector-sesion" style="display:none;" onchange="cargarInscritasSesion()"></select>
+    <div id="detalle-sesion-seleccionada" style="display:none;">
+      <div style="display:flex; gap:6px; margin-bottom:10px;">
+        <button class="btn-sm" style="flex:1;" onclick="alternarEstadoSesion()" id="btn-cancelar-sesion">Cancelar esta clase</button>
+      </div>
+      <div id="lista-inscritas" class="lista"></div>
     </div>
-    <div id="lista-inscritas" class="lista"><p class="label" style="padding:12px;">Selecciona una clase</p></div>
 
     <p class="label">Horarios de clases (lunes a viernes)</p>
     <div class="lista" id="lista-horarios"></div>
@@ -863,37 +866,75 @@ async function cargarCumpleanos(){
 
 async function cargarSelectorSesiones(){
   const hoy = new Date().toISOString().slice(0,10);
-  const { data: sesionesRaw } = await sb.from('sesiones').select('*').gte('fecha', hoy).order('fecha').order('hora').limit(60);
+  const { data: sesionesRaw } = await sb.from('sesiones').select('*').gte('fecha', hoy).order('fecha').order('hora').limit(200);
   const ahoraFiltro = new Date();
   const sesiones = (sesionesRaw || []).filter(s => new Date(s.fecha + 'T' + s.hora) > ahoraFiltro);
+  const cont = document.getElementById('lista-sesiones-panel');
   const sel = document.getElementById('selector-sesion');
   sel.innerHTML = '';
   sesiones.forEach(s => {
     const opt = document.createElement('option');
     opt.value = s.id;
-    opt.textContent = `${s.fecha} · ${s.hora.slice(0,5)} · ${s.estado}`;
     sel.appendChild(opt);
   });
-  if(sesiones.length > 0) cargarInscritasSesion();
+
+  if(sesiones.length === 0){
+    cont.innerHTML = '<p class="label" style="padding:12px;">No hay clases próximas.</p>';
+    document.getElementById('detalle-sesion-seleccionada').style.display = 'none';
+    return;
+  }
+
+  // Agrupar por fecha
+  const porFecha = {};
+  sesiones.forEach(s => {
+    if(!porFecha[s.fecha]) porFecha[s.fecha] = [];
+    porFecha[s.fecha].push(s);
+  });
+
+  cont.innerHTML = Object.keys(porFecha).map(fecha => {
+    const titulo = new Date(fecha + 'T00:00:00').toLocaleDateString('es-MX', { weekday:'long', day:'numeric', month:'long' });
+    const filas = porFecha[fecha].map(s => {
+      const disc = nombreDisciplina(s.disciplina || 'artfit');
+      const colorEstado = s.estado === 'cancelada' ? 'var(--pink)' : 'var(--pink-dark)';
+      return `
+        <div class="fila" style="cursor:pointer;" onclick="seleccionarSesion('${s.id}')">
+          <div>
+            <p style="margin:0;font-size:13px;color:var(--text-dark);">${s.hora.slice(0,5)} · ${disc}</p>
+            <p style="margin:2px 0 0;font-size:11px;color:${colorEstado};">${s.estado}</p>
+          </div>
+          <span style="font-size:11px;color:var(--pink-dark);">Ver ›</span>
+        </div>`;
+    }).join('');
+    return `
+      <details style="border:1px solid var(--pink-border); border-radius:8px; margin-bottom:8px; background:#fff;">
+        <summary style="cursor:pointer; padding:10px 12px; font-size:13px; font-weight:500; color:var(--pink-dark); background:var(--pink-light); border-radius:8px; text-transform:capitalize;">
+          ${titulo} · ${porFecha[fecha].length} clases
+        </summary>
+        <div>${filas}</div>
+      </details>`;
+  }).join('');
+}
+
+function seleccionarSesion(id){
+  const sel = document.getElementById('selector-sesion');
+  sel.value = id;
+  document.getElementById('detalle-sesion-seleccionada').style.display = 'block';
+  cargarInscritasSesion();
+  document.getElementById('detalle-sesion-seleccionada').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 async function cargarInscritasSesion(){
   const sesionId = document.getElementById('selector-sesion').value;
   const cont = document.getElementById('lista-inscritas');
   const btn = document.getElementById('btn-cancelar-sesion');
-  if(!sesionId){ cont.innerHTML = '<p class="label" style="padding:12px;">No hay clases próximas.</p>'; btn.style.display = 'none'; return; }
+  if(!sesionId){ cont.innerHTML = '<p class="label" style="padding:12px;">Selecciona una clase.</p>'; btn.style.display = 'none'; return; }
 
-  // Traer estado actual de la sesión para saber si mostrar "Cancelar" o "Reactivar"
-  const { data: sesion } = await sb.from('sesiones').select('estado').eq('id', sesionId).single();
+  // Traer estado y datos de la sesión para saber si mostrar "Cancelar" o "Reactivar" y armar encabezado
+  const { data: sesion } = await sb.from('sesiones').select('*').eq('id', sesionId).single();
   if(sesion){
     btn.style.display = 'block';
-    if(sesion.estado === 'cancelada'){
-      btn.textContent = 'Reactivar esta clase';
-      btn.style.background = '#fff';
-    } else {
-      btn.textContent = 'Cancelar esta clase';
-      btn.style.background = '#fff';
-    }
+    btn.style.background = '#fff';
+    btn.textContent = sesion.estado === 'cancelada' ? 'Reactivar esta clase' : 'Cancelar esta clase';
   }
 
   const { data: inscripciones } = await sb
@@ -902,8 +943,13 @@ async function cargarInscritasSesion(){
     .eq('sesion_id', sesionId)
     .eq('estado', 'confirmada');
 
+  const fechaTexto = sesion ? new Date(sesion.fecha + 'T00:00:00').toLocaleDateString('es-MX', { weekday:'long', day:'numeric', month:'long' }) : '';
+  const encabezado = sesion
+    ? `<p class="label" style="margin:10px 0 6px;text-transform:capitalize;">${fechaTexto} · ${sesion.hora.slice(0,5)} · ${nombreDisciplina(sesion.disciplina || 'artfit')}</p>`
+    : '';
+
   if(!inscripciones || inscripciones.length === 0){
-    cont.innerHTML = '<p class="label" style="padding:12px;">Nadie inscrita aún.</p>';
+    cont.innerHTML = encabezado + '<p class="label" style="padding:12px;">Nadie inscrita aún.</p>';
     return;
   }
 
@@ -912,7 +958,7 @@ async function cargarInscritasSesion(){
     const { data: activa } = await sb.rpc('membresia_activa', { p_clienta: i.clienta_id });
     filas += `<div class="fila"><span style="color:var(--text-dark);">${i.profiles?.nombre_completo || '—'}</span><span style="color:${activa ? 'var(--pink-dark)' : 'var(--pink)'};font-size:12px;">${activa ? 'al día' : 'vencida'}</span></div>`;
   }
-  cont.innerHTML = filas;
+  cont.innerHTML = encabezado + filas;
 }
 
 async function alternarEstadoSesion(){
@@ -936,21 +982,40 @@ async function cargarHorarios(){
   const { data: horarios } = await sb.from('horarios').select('*').order('disciplina').order('hora');
   const cont = document.getElementById('lista-horarios');
   if(!horarios || horarios.length === 0){ cont.innerHTML = '<p class="label" style="padding:12px;">Aún no hay horarios.</p>'; return; }
-  cont.innerHTML = horarios.map(h => {
-    const nombreDisc = nombreDisciplina(h.disciplina || 'artfit');
+
+  // Agrupar por disciplina
+  const porDisciplina = { artfit: [], gym: [], taekwondo: [] };
+  horarios.forEach(h => {
+    const d = h.disciplina || 'artfit';
+    if(!porDisciplina[d]) porDisciplina[d] = [];
+    porDisciplina[d].push(h);
+  });
+
+  cont.style.border = 'none';
+  cont.style.background = 'transparent';
+
+  const orden = ['artfit', 'gym', 'taekwondo'];
+  cont.innerHTML = orden.filter(d => porDisciplina[d].length > 0).map(d => {
+    const filas = porDisciplina[d].map(h => `
+      <div class="fila" style="flex-wrap:wrap; gap:6px;">
+        <span style="color:var(--text-dark); min-width:60px;">${h.hora.slice(0,5)}</span>
+        <span style="display:flex; align-items:center; gap:4px; font-size:11px; color:var(--text-muted);">
+          min <input type="number" min="1" value="${h.cupo_minimo}" id="min-${h.id}" style="width:44px; padding:4px 6px;" />
+          max <input type="number" min="1" value="${h.cupo_maximo}" id="max-${h.id}" style="width:44px; padding:4px 6px;" />
+        </span>
+        <div style="display:flex; gap:4px;">
+          <button class="btn-sm" style="padding:3px 8px;" onclick="guardarHorario('${h.id}')">Guardar</button>
+          <button class="icon-btn" onclick="borrarHorario('${h.id}')">&times;</button>
+        </div>
+      </div>`).join('');
+
     return `
-    <div class="fila" style="flex-wrap:wrap; gap:6px;">
-      <span style="color:var(--text-dark); min-width:60px;">${h.hora.slice(0,5)}</span>
-      <span style="font-size:11px; color:var(--pink-dark); background:var(--pink-light); padding:2px 6px; border-radius:4px;">${nombreDisc}</span>
-      <span style="display:flex; align-items:center; gap:4px; font-size:11px; color:var(--text-muted);">
-        min <input type="number" min="1" value="${h.cupo_minimo}" id="min-${h.id}" style="width:44px; padding:4px 6px;" />
-        max <input type="number" min="1" value="${h.cupo_maximo}" id="max-${h.id}" style="width:44px; padding:4px 6px;" />
-      </span>
-      <div style="display:flex; gap:4px;">
-        <button class="btn-sm" style="padding:3px 8px;" onclick="guardarHorario('${h.id}')">Guardar</button>
-        <button class="icon-btn" onclick="borrarHorario('${h.id}')">&times;</button>
-      </div>
-    </div>`;
+      <details style="border:1px solid var(--pink-border); border-radius:8px; margin-bottom:8px; background:#fff;">
+        <summary style="cursor:pointer; padding:10px 12px; font-size:13px; font-weight:500; color:var(--pink-dark); background:var(--pink-light); border-radius:8px;">
+          ${nombreDisciplina(d)} · ${porDisciplina[d].length} horarios
+        </summary>
+        <div>${filas}</div>
+      </details>`;
   }).join('');
 }
 
