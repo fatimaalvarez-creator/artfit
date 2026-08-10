@@ -184,16 +184,17 @@
       <span class="icon-btn" onclick="cerrarSesion()" title="Cerrar sesión">⏻</span>
     </div>
 
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;">
-      <div style="background:var(--pink-light);border-radius:8px;padding:10px;">
-        <p style="font-size:12px;color:var(--text-muted);margin:0;">Clientas activas</p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:8px;">
+      <div style="background:var(--pink-light);border-radius:8px;padding:10px;cursor:pointer;" onclick="alternarDesglose('activas')">
+        <p style="font-size:12px;color:var(--text-muted);margin:0;">Clientas activas ▾</p>
         <p id="stat-activas" style="font-size:20px;font-weight:500;margin:2px 0 0;color:var(--text-dark);">–</p>
       </div>
-      <div style="background:var(--pink-light);border-radius:8px;padding:10px;">
-        <p style="font-size:12px;color:var(--text-muted);margin:0;">Membresías vencidas</p>
+      <div style="background:var(--pink-light);border-radius:8px;padding:10px;cursor:pointer;" onclick="alternarDesglose('vencidas')">
+        <p style="font-size:12px;color:var(--text-muted);margin:0;">Membresías vencidas ▾</p>
         <p id="stat-vencidas" style="font-size:20px;font-weight:500;color:var(--pink);margin:2px 0 0;">–</p>
       </div>
     </div>
+    <div id="desglose-clientas" class="lista" style="display:none; margin-bottom:16px;"></div>
 
     <p class="label">Clases próximas</p>
     <select id="selector-sesion" style="width:100%;margin-bottom:8px;" onchange="cargarInscritasSesion()"></select>
@@ -215,6 +216,7 @@
     </div>
 
     <button class="btn-primary" onclick="generarSesionesDelMes()">Generar clases de este mes</button>
+    <button class="btn-sm" style="width:100%; margin-top:6px;" onclick="regenerarClasesDelMes()">↻ Borrar y regenerar clases desde hoy</button>
     <p id="panel-msg" class="msg"></p>
 
     <p class="label" style="margin-top:20px;">Registrar pago en efectivo</p>
@@ -253,7 +255,8 @@
       <p id="finanzas-mes" style="font-size:12px;color:var(--text-muted);margin:0;text-align:center;"></p>
       <button class="icon-btn" onclick="cambiarMesFinanzas(1)" style="font-size:16px;">›</button>
     </div>
-    <div id="resumen-finanzas" style="background:var(--pink-light);border-radius:10px;padding:12px;margin-bottom:16px;"></div>
+    <div id="resumen-finanzas" style="background:var(--pink-light);border-radius:10px;padding:12px;margin-bottom:8px;"></div>
+    <div id="desglose-finanzas" style="display:none; margin-bottom:16px;"></div>
 
     <p class="label">Gastos del mes</p>
     <div id="lista-gastos" class="lista"><p class="label" style="padding:12px;">Cargando...</p></div>
@@ -981,8 +984,8 @@ async function agregarHorario(){
   if(!input.value) return;
   const { error } = await sb.from('horarios').insert({
     hora: input.value,
-    cupo_maximo: 8,
-    cupo_minimo: 3,
+    cupo_maximo: 10,
+    cupo_minimo: 2,
     disciplina
   });
   const msg = document.getElementById('panel-msg');
@@ -1032,10 +1035,11 @@ async function cargarFinanzas(){
   // Ingresos automáticos: suma de pagos aprobados de clientas (Mercado Pago o efectivo) en el mes
   const { data: pagosMes } = await sb
     .from('pagos')
-    .select('monto, fecha')
+    .select('monto, fecha, estado, referencia_mercadopago, clienta_id, profiles(nombre_completo)')
     .eq('estado', 'aprobado')
     .gte('fecha', inicio + 'T00:00:00')
-    .lte('fecha', fin + 'T23:59:59');
+    .lte('fecha', fin + 'T23:59:59')
+    .order('fecha', { ascending: false });
   const totalPagos = (pagosMes || []).reduce((suma, p) => suma + Number(p.monto), 0);
 
   // Ingresos manuales del mes
@@ -1060,22 +1064,25 @@ async function cargarFinanzas(){
   const balance = totalIngresos - totalGastos;
 
   document.getElementById('resumen-finanzas').innerHTML = `
-    <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
-      <span style="font-size:13px;color:var(--text-muted);">Ingresos por clientas</span>
+    <div style="display:flex;justify-content:space-between;margin-bottom:6px;cursor:pointer;" onclick="alternarDesgloseFinanzas('pagos')">
+      <span style="font-size:13px;color:var(--text-muted);">Ingresos por clientas ▾</span>
       <span style="font-size:13px;color:var(--text-dark);">$${totalPagos.toFixed(2)}</span>
     </div>
-    <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
-      <span style="font-size:13px;color:var(--text-muted);">Ingresos manuales</span>
+    <div style="display:flex;justify-content:space-between;margin-bottom:6px;cursor:pointer;" onclick="alternarDesgloseFinanzas('ingresos')">
+      <span style="font-size:13px;color:var(--text-muted);">Ingresos manuales ▾</span>
       <span style="font-size:13px;color:var(--text-dark);">$${totalIngresosManuales.toFixed(2)}</span>
     </div>
-    <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
-      <span style="font-size:13px;color:var(--text-muted);">Gastos</span>
+    <div style="display:flex;justify-content:space-between;margin-bottom:6px;cursor:pointer;" onclick="alternarDesgloseFinanzas('gastos')">
+      <span style="font-size:13px;color:var(--text-muted);">Gastos ▾</span>
       <span style="font-size:13px;color:var(--pink-dark);">-$${totalGastos.toFixed(2)}</span>
     </div>
     <div style="display:flex;justify-content:space-between;border-top:1px solid var(--pink-border);padding-top:6px;margin-top:4px;">
       <span style="font-size:13px;font-weight:500;color:var(--text-dark);">Balance</span>
       <span style="font-size:16px;font-weight:500;color:${balance >= 0 ? '#4E8A5B' : 'var(--pink)'};">$${balance.toFixed(2)}</span>
     </div>`;
+
+  // Guardar los datos por si abren el desglose
+  window._datosFinanzas = { pagosMes, ingresosMes, gastosMes };
 
   // Listas
   const listaGastos = document.getElementById('lista-gastos');
@@ -1134,6 +1141,110 @@ async function agregarIngresoManual(){
   document.getElementById('ingreso-concepto').value = '';
   document.getElementById('ingreso-monto').value = '';
   cargarFinanzas();
+}
+
+// =======================================================
+// DUEÑA · DESGLOSES Y REGENERACIÓN
+// =======================================================
+
+let _desgloseAbierto = null;
+
+async function alternarDesglose(tipo){
+  const cont = document.getElementById('desglose-clientas');
+  if(_desgloseAbierto === tipo){
+    cont.style.display = 'none';
+    _desgloseAbierto = null;
+    return;
+  }
+  _desgloseAbierto = tipo;
+  cont.style.display = 'block';
+  cont.innerHTML = '<p class="label" style="padding:12px;">Cargando...</p>';
+
+  const { data: clientas } = await sb.from('profiles').select('id, nombre_completo, email').neq('rol', 'duena').order('nombre_completo');
+  if(!clientas || clientas.length === 0){
+    cont.innerHTML = '<p class="label" style="padding:12px;">Aún no hay clientas.</p>';
+    return;
+  }
+
+  const filas = [];
+  for(const c of clientas){
+    const { data: activa } = await sb.rpc('membresia_activa', { p_clienta: c.id });
+    const cumpleFiltro = (tipo === 'activas' && activa) || (tipo === 'vencidas' && !activa);
+    if(cumpleFiltro){
+      filas.push(`
+        <div class="fila">
+          <div>
+            <p style="margin:0;font-size:13px;color:var(--text-dark);">${c.nombre_completo || '(sin nombre)'}</p>
+            <p style="margin:2px 0 0;font-size:11px;color:var(--pink-muted);">${c.email || ''}</p>
+          </div>
+          <span style="font-size:12px;color:${activa ? 'var(--pink-dark)' : 'var(--pink)'};">${activa ? 'al día' : 'vencida'}</span>
+        </div>`);
+    }
+  }
+  cont.innerHTML = filas.length > 0 ? filas.join('') : '<p class="label" style="padding:12px;">Ninguna en esta categoría.</p>';
+}
+
+let _desgloseFinanzasAbierto = null;
+
+function alternarDesgloseFinanzas(tipo){
+  const cont = document.getElementById('desglose-finanzas');
+  if(_desgloseFinanzasAbierto === tipo){
+    cont.style.display = 'none';
+    _desgloseFinanzasAbierto = null;
+    return;
+  }
+  _desgloseFinanzasAbierto = tipo;
+  cont.style.display = 'block';
+
+  const datos = window._datosFinanzas || {};
+  let items = [];
+  let titulo = '';
+  if(tipo === 'pagos'){
+    titulo = 'Ingresos por clientas';
+    items = (datos.pagosMes || []).map(p => ({
+      concepto: (p.profiles?.nombre_completo || 'Clienta') + (p.referencia_mercadopago === 'efectivo' ? ' · efectivo' : ' · MP'),
+      monto: Number(p.monto),
+      fecha: new Date(p.fecha).toLocaleDateString('es-MX')
+    }));
+  } else if(tipo === 'ingresos'){
+    titulo = 'Ingresos manuales';
+    items = (datos.ingresosMes || []).map(i => ({ concepto: i.concepto, monto: Number(i.monto), fecha: i.fecha }));
+  } else if(tipo === 'gastos'){
+    titulo = 'Gastos';
+    items = (datos.gastosMes || []).map(g => ({ concepto: g.concepto, monto: Number(g.monto), fecha: g.fecha }));
+  }
+
+  if(items.length === 0){
+    cont.innerHTML = `<p class="label" style="padding:12px;">Sin ${titulo.toLowerCase()} este mes.</p>`;
+    return;
+  }
+
+  cont.innerHTML = '<div class="lista">' + items.map(it => `
+    <div class="fila">
+      <div>
+        <p style="margin:0;font-size:13px;color:var(--text-dark);">${it.concepto}</p>
+        <p style="margin:2px 0 0;font-size:11px;color:var(--pink-muted);">${it.fecha}</p>
+      </div>
+      <span style="font-size:13px;color:var(--text-dark);">$${it.monto.toFixed(2)}</span>
+    </div>`).join('') + '</div>';
+}
+
+async function regenerarClasesDelMes(){
+  const msg = document.getElementById('panel-msg');
+  const confirmar = confirm('Esto va a BORRAR todas las clases futuras (desde hoy en adelante) y generarlas de nuevo con los horarios y disciplinas actualizados.\n\nLas inscripciones de esas clases futuras se perderán.\n\n¿Continuar?');
+  if(!confirmar) return;
+
+  const hoy = new Date().toISOString().slice(0,10);
+  const { error: errorBorrar } = await sb.from('sesiones').delete().gte('fecha', hoy);
+  if(errorBorrar){ msg.textContent = 'No se pudo borrar: ' + errorBorrar.message; msg.className='msg error'; return; }
+
+  const ahora = new Date();
+  const { error: errorGenerar } = await sb.rpc('generar_sesiones_mes', { p_anio: ahora.getFullYear(), p_mes: ahora.getMonth() + 1 });
+  if(errorGenerar){ msg.textContent = 'Se borraron las viejas, pero no se generaron las nuevas: ' + errorGenerar.message; msg.className='msg error'; return; }
+
+  msg.textContent = 'Clases regeneradas correctamente.';
+  msg.className = 'msg ok';
+  cargarSelectorSesiones();
 }
 
 // =======================================================
