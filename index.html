@@ -167,6 +167,8 @@
       <option value="quincena" data-monto="400">Quincena — $400</option>
       <option value="semana" data-monto="180">Semana — $180</option>
       <option value="clase_suelta" data-monto="100">Clase suelta — $100</option>
+      <option value="paquete_gym" data-monto="900">Paquete Funcional + Gym PWF — $900</option>
+      <option value="paquete_taekwondo" data-monto="1000">Paquete Funcional + Taekwondo — $1,000</option>
     </select>
 
     <button class="btn-primary" onclick="pagarMercadoPago()" style="margin-bottom:20px;">Pagar con Mercado Pago</button>
@@ -204,6 +206,11 @@
     <div class="lista" id="lista-horarios"></div>
     <div style="display:flex;gap:8px;margin-bottom:20px;">
       <input type="time" id="nuevo-horario" style="flex:1;" />
+      <select id="nueva-disciplina" style="flex:1;">
+        <option value="artfit">ARTfit</option>
+        <option value="gym">Gym PWF</option>
+        <option value="taekwondo">Taekwondo</option>
+      </select>
       <button class="btn-sm" style="white-space:nowrap;" onclick="agregarHorario()">+ Agregar</button>
     </div>
 
@@ -219,6 +226,8 @@
       <option value="quincena" data-monto="400" data-dias="15">Quincena — $400</option>
       <option value="semana" data-monto="180" data-dias="7">Semana — $180</option>
       <option value="clase_suelta" data-monto="100" data-dias="1">Clase suelta — $100</option>
+      <option value="paquete_gym" data-monto="900" data-dias="30">Paquete Funcional + Gym PWF — $900</option>
+      <option value="paquete_taekwondo" data-monto="1000" data-dias="30">Paquete Funcional + Taekwondo — $1,000</option>
       <option value="clase_prueba" data-monto="0" data-dias="1">Clase de prueba — gratis</option>
     </select>
 
@@ -406,6 +415,22 @@ function limiteReserva(fecha){
   return d;
 }
 
+function disciplinasDePlan(plan){
+  // Devuelve un Set con las disciplinas que ese plan permite reservar.
+  // Si no hay plan activo (vencido/sin membresía), regresa Set vacío = no ve nada.
+  if(!plan) return new Set();
+  if(plan === 'paquete_gym') return new Set(['artfit','gym']);
+  if(plan === 'paquete_taekwondo') return new Set(['artfit','taekwondo']);
+  // Todos los demás planes son solo ARTfit
+  return new Set(['artfit']);
+}
+
+function nombreDisciplina(disc){
+  if(disc === 'gym') return 'Gym PWF';
+  if(disc === 'taekwondo') return 'Taekwondo';
+  return 'Funcional + Mat';
+}
+
 async function cargarSesiones(){
   const hoy = new Date().toISOString().slice(0,10);
   const { data: sesionesRaw, error } = await sb
@@ -414,19 +439,32 @@ async function cargarSesiones(){
     .gte('fecha', hoy)
     .order('fecha', { ascending: true })
     .order('hora', { ascending: true })
-    .limit(60);
+    .limit(120);
 
   const cont = document.getElementById('lista-sesiones');
   if(error || !sesionesRaw){ cont.innerHTML = '<p class="label">No se pudieron cargar las clases.</p>'; return; }
 
-  // Filtrar clases que ya pasaron (la hora de inicio ya se cumplió)
+  const { data: { session } } = await sb.auth.getSession();
+  const miId = session.user.id;
+
+  // Saber el plan activo de la clienta para filtrar disciplinas visibles
+  const { data: miPlan } = await sb.rpc('plan_actual', { p_clienta: miId });
+  const disciplinasPermitidas = disciplinasDePlan(miPlan);
+
+  // Filtrar clases: (1) no mostrar las que ya pasaron, (2) no mostrar disciplinas que su plan no cubre
   const ahoraFiltro = new Date();
   const sesiones = sesionesRaw.filter(s => {
     const inicio = new Date(s.fecha + 'T' + s.hora);
-    return inicio > ahoraFiltro;
+    if(inicio <= ahoraFiltro) return false;
+    return disciplinasPermitidas.has(s.disciplina || 'artfit');
   });
 
-  if(sesiones.length === 0){ cont.innerHTML = '<p class="label">Aún no hay clases disponibles para reservar.</p>'; return; }
+  if(sesiones.length === 0){
+    cont.innerHTML = miPlan
+      ? '<p class="label">Aún no hay clases disponibles para reservar.</p>'
+      : '<p class="label">Tu membresía está vencida. Renueva desde la pestaña Pagos para ver las clases disponibles.</p>';
+    return;
+  }
 
   const idsSesiones = sesiones.map(s => s.id);
   const { data: inscripciones } = await sb
@@ -435,8 +473,6 @@ async function cargarSesiones(){
     .in('sesion_id', idsSesiones)
     .eq('estado', 'confirmada');
 
-  const { data: { session } } = await sb.auth.getSession();
-  const miId = session.user.id;
   const ahora = new Date();
 
   // Mi propia inscripción actual (para poder cambiarla de horario)
@@ -465,32 +501,41 @@ async function cargarSesiones(){
 
       const div = document.createElement('div');
       div.className = 'clase-card' + (s.estado === 'cancelada' ? ' cancelada' : '');
+      const nombreClase = nombreDisciplina(s.disciplina || 'artfit');
+
+      // ¿Ya tengo una reserva de ESTA misma disciplina ese día?
+      const yaTengoDeEsaDisciplinaEseDia = (inscripciones || []).some(i => {
+        if(i.clienta_id !== miId) return false;
+        const otra = sesionesRaw.find(x => x.id === i.sesion_id);
+        return otra && otra.fecha === s.fecha && (otra.disciplina || 'artfit') === (s.disciplina || 'artfit');
+      });
 
       if(s.estado === 'cancelada'){
         div.innerHTML = `
           <div>
-            <p style="font-weight:500;font-size:14px;margin:0;">Funcional + Mat</p>
+            <p style="font-weight:500;font-size:14px;margin:0;">${nombreClase}</p>
             <p style="font-size:12px;margin:2px 0 0;font-weight:500;">${horaTexto} · cancelada, faltó cupo mínimo</p>
           </div>
           <div><button class="btn-sm" style="background:#fff;border-color:#fff;" onclick="mostrarPantalla('agendar')">Elegir otra</button></div>`;
       } else if(yaInscrita){
         div.innerHTML = `
           <div>
-            <p style="font-weight:500;font-size:14px;margin:0;color:var(--text-dark);">Funcional + Mat</p>
+            <p style="font-weight:500;font-size:14px;margin:0;color:var(--text-dark);">${nombreClase}</p>
             <p style="font-size:12px;color:var(--pink-muted);margin:2px 0 0;">${horaTexto} · ya agendada</p>
           </div>
           <div style="text-align:right;">
             <button class="btn-sm" onclick="cambiarClase('${miInscripcionAqui.id}', '${s.id}')">Cambiar</button>
           </div>`;
       } else {
+        const bloqueada = yaTengoDeEsaDisciplinaEseDia;
         div.innerHTML = `
           <div>
-            <p style="font-weight:500;font-size:14px;margin:0;color:var(--text-dark);">Funcional + Mat</p>
+            <p style="font-weight:500;font-size:14px;margin:0;color:var(--text-dark);">${nombreClase}</p>
             <p style="font-size:12px;color:var(--pink-muted);margin:2px 0 0;">${horaTexto}</p>
           </div>
           <div style="text-align:right;">
             <p style="font-size:12px;color:var(--text-muted);margin:0 0 6px;">${inscritas.length}/${s.cupo_maximo} lugares</p>
-            <button class="btn-sm" ${miInscripcion ? 'title="Ya tienes una clase agendada; usa Cambiar en tu clase actual"' : ''} onclick="agendarClase('${s.id}')">Agendar</button>
+            <button class="btn-sm" ${bloqueada ? 'disabled title="Ya reservaste otra clase de esta disciplina hoy"' : ''} onclick="agendarClase('${s.id}')">${bloqueada ? 'Ya usada' : 'Agendar'}</button>
           </div>`;
       }
       cont.appendChild(div);
@@ -885,12 +930,15 @@ async function alternarEstadoSesion(){
 }
 
 async function cargarHorarios(){
-  const { data: horarios } = await sb.from('horarios').select('*').order('hora');
+  const { data: horarios } = await sb.from('horarios').select('*').order('disciplina').order('hora');
   const cont = document.getElementById('lista-horarios');
   if(!horarios || horarios.length === 0){ cont.innerHTML = '<p class="label" style="padding:12px;">Aún no hay horarios.</p>'; return; }
-  cont.innerHTML = horarios.map(h => `
+  cont.innerHTML = horarios.map(h => {
+    const nombreDisc = nombreDisciplina(h.disciplina || 'artfit');
+    return `
     <div class="fila" style="flex-wrap:wrap; gap:6px;">
       <span style="color:var(--text-dark); min-width:60px;">${h.hora.slice(0,5)}</span>
+      <span style="font-size:11px; color:var(--pink-dark); background:var(--pink-light); padding:2px 6px; border-radius:4px;">${nombreDisc}</span>
       <span style="display:flex; align-items:center; gap:4px; font-size:11px; color:var(--text-muted);">
         min <input type="number" min="1" value="${h.cupo_minimo}" id="min-${h.id}" style="width:44px; padding:4px 6px;" />
         max <input type="number" min="1" value="${h.cupo_maximo}" id="max-${h.id}" style="width:44px; padding:4px 6px;" />
@@ -899,7 +947,8 @@ async function cargarHorarios(){
         <button class="btn-sm" style="padding:3px 8px;" onclick="guardarHorario('${h.id}')">Guardar</button>
         <button class="icon-btn" onclick="borrarHorario('${h.id}')">&times;</button>
       </div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 }
 
 async function guardarHorario(id){
@@ -928,8 +977,14 @@ async function guardarHorario(id){
 
 async function agregarHorario(){
   const input = document.getElementById('nuevo-horario');
+  const disciplina = document.getElementById('nueva-disciplina').value;
   if(!input.value) return;
-  const { error } = await sb.from('horarios').insert({ hora: input.value, cupo_maximo: 8, cupo_minimo: 3 });
+  const { error } = await sb.from('horarios').insert({
+    hora: input.value,
+    cupo_maximo: 8,
+    cupo_minimo: 3,
+    disciplina
+  });
   const msg = document.getElementById('panel-msg');
   if(error){ msg.textContent = error.message; msg.className='msg error'; return; }
   input.value = '';
