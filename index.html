@@ -199,11 +199,15 @@
     <p class="label">Clases próximas</p>
     <div id="lista-sesiones-panel" style="margin-bottom:10px;"></div>
     <select id="selector-sesion" style="display:none;" onchange="cargarInscritasSesion()"></select>
-    <div id="detalle-sesion-seleccionada" style="display:none;">
-      <div style="display:flex; gap:6px; margin-bottom:10px;">
-        <button class="btn-sm" style="flex:1;" onclick="alternarEstadoSesion()" id="btn-cancelar-sesion">Cancelar esta clase</button>
+
+    <div id="detalle-sesion-seleccionada" style="display:none; position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(90,62,60,0.5); z-index:1000; padding:20px; overflow-y:auto;" onclick="cerrarDetalleSesion(event)">
+      <div style="max-width:420px; margin:40px auto; background:#fff; border-radius:12px; padding:20px; border:1px solid var(--pink-border); position:relative;" onclick="event.stopPropagation()">
+        <button onclick="cerrarDetalleSesion()" style="position:absolute; top:8px; right:12px; background:none; border:none; font-size:22px; color:var(--pink-muted); cursor:pointer;">&times;</button>
+        <div style="display:flex; gap:6px; margin:10px 0;">
+          <button class="btn-sm" style="flex:1;" onclick="alternarEstadoSesion()" id="btn-cancelar-sesion">Cancelar esta clase</button>
+        </div>
+        <div id="lista-inscritas" class="lista"></div>
       </div>
-      <div id="lista-inscritas" class="lista"></div>
     </div>
 
     <p class="label">Horarios de clases (lunes a viernes)</p>
@@ -445,7 +449,7 @@ async function cargarSesiones(){
     .gte('fecha', hoy)
     .order('fecha', { ascending: true })
     .order('hora', { ascending: true })
-    .limit(120);
+    .limit(1000);
 
   const cont = document.getElementById('lista-sesiones');
   if(error || !sesionesRaw){ cont.innerHTML = '<p class="label">No se pudieron cargar las clases.</p>'; return; }
@@ -866,7 +870,7 @@ async function cargarCumpleanos(){
 
 async function cargarSelectorSesiones(){
   const hoy = new Date().toISOString().slice(0,10);
-  const { data: sesionesRaw } = await sb.from('sesiones').select('*').gte('fecha', hoy).order('fecha').order('hora').limit(200);
+  const { data: sesionesRaw } = await sb.from('sesiones').select('*').gte('fecha', hoy).order('fecha').order('hora').limit(1000);
   const ahoraFiltro = new Date();
   const sesiones = (sesionesRaw || []).filter(s => new Date(s.fecha + 'T' + s.hora) > ahoraFiltro);
   const cont = document.getElementById('lista-sesiones-panel');
@@ -920,7 +924,12 @@ function seleccionarSesion(id){
   sel.value = id;
   document.getElementById('detalle-sesion-seleccionada').style.display = 'block';
   cargarInscritasSesion();
-  document.getElementById('detalle-sesion-seleccionada').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function cerrarDetalleSesion(event){
+  // Si se pasa un evento y no venimos del fondo del modal, ignorar
+  if(event && event.target !== event.currentTarget) return;
+  document.getElementById('detalle-sesion-seleccionada').style.display = 'none';
 }
 
 async function cargarInscritasSesion(){
