@@ -1148,7 +1148,7 @@ async function cargarFinanzas(){
   // Ingresos automáticos: suma de pagos aprobados de clientas (Mercado Pago o efectivo) en el mes
   const { data: pagosMes } = await sb
     .from('pagos')
-    .select('monto, fecha, estado, referencia_mercadopago, clienta_id, profiles(nombre_completo)')
+    .select('id, monto, fecha, estado, referencia_mercadopago, clienta_id, profiles(nombre_completo)')
     .eq('estado', 'aprobado')
     .gte('fecha', inicio + 'T00:00:00')
     .lte('fecha', fin + 'T23:59:59')
@@ -1315,16 +1315,18 @@ function alternarDesgloseFinanzas(tipo){
   if(tipo === 'pagos'){
     titulo = 'Ingresos por clientas';
     items = (datos.pagosMes || []).map(p => ({
+      id: p.id,
       concepto: (p.profiles?.nombre_completo || 'Clienta') + (p.referencia_mercadopago === 'efectivo' ? ' · efectivo' : ' · MP'),
       monto: Number(p.monto),
-      fecha: new Date(p.fecha).toLocaleDateString('es-MX')
+      fecha: new Date(p.fecha).toLocaleDateString('es-MX'),
+      tabla: 'pagos'
     }));
   } else if(tipo === 'ingresos'){
     titulo = 'Ingresos manuales';
-    items = (datos.ingresosMes || []).map(i => ({ concepto: i.concepto, monto: Number(i.monto), fecha: i.fecha }));
+    items = (datos.ingresosMes || []).map(i => ({ id: i.id, concepto: i.concepto, monto: Number(i.monto), fecha: i.fecha, tabla: 'ingresos_manuales' }));
   } else if(tipo === 'gastos'){
     titulo = 'Gastos';
-    items = (datos.gastosMes || []).map(g => ({ concepto: g.concepto, monto: Number(g.monto), fecha: g.fecha }));
+    items = (datos.gastosMes || []).map(g => ({ id: g.id, concepto: g.concepto, monto: Number(g.monto), fecha: g.fecha, tabla: 'gastos' }));
   }
 
   if(items.length === 0){
@@ -1334,12 +1336,27 @@ function alternarDesgloseFinanzas(tipo){
 
   cont.innerHTML = '<div class="lista">' + items.map(it => `
     <div class="fila">
-      <div>
+      <div style="flex:1;">
         <p style="margin:0;font-size:13px;color:var(--text-dark);">${it.concepto}</p>
         <p style="margin:2px 0 0;font-size:11px;color:var(--pink-muted);">${it.fecha}</p>
       </div>
-      <span style="font-size:13px;color:var(--text-dark);">$${it.monto.toFixed(2)}</span>
+      <span style="font-size:13px;color:var(--text-dark);margin-right:8px;">$${it.monto.toFixed(2)}</span>
+      <button class="icon-btn" onclick="eliminarRegistroFinanza('${it.tabla}', '${it.id}')" title="Eliminar">&times;</button>
     </div>`).join('') + '</div>';
+}
+
+async function eliminarRegistroFinanza(tabla, id){
+  let mensaje = '¿Eliminar este registro? Esta acción no se puede deshacer.';
+  if(tabla === 'pagos'){
+    mensaje = '¿Eliminar este pago? Esta acción no se puede deshacer.\n\nOJO: si este pago fue el que activó la membresía de la clienta, la membresía NO se borra automáticamente. Si además quieres quitarle la membresía, tendrás que hacerlo aparte desde Supabase → Table Editor → membresias.';
+  }
+  if(!confirm(mensaje)) return;
+
+  const { error } = await sb.from(tabla).delete().eq('id', id);
+  if(error){ alert('No se pudo eliminar: ' + error.message); return; }
+  _desgloseFinanzasAbierto = null;
+  await cargarFinanzas();
+  alternarDesgloseFinanzas(tabla === 'pagos' ? 'pagos' : (tabla === 'ingresos_manuales' ? 'ingresos' : 'gastos'));
 }
 
 async function regenerarClasesDelMes(){
