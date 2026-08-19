@@ -497,22 +497,64 @@ async function cargarSesiones(){
   // Mi propia inscripción actual (para poder cambiarla de horario)
   const miInscripcion = (inscripciones || []).find(i => i.clienta_id === miId);
 
-  // Agrupar sesiones por fecha
-  const porFecha = {};
+  // Agrupar sesiones por semana (lunes-domingo) y dentro por fecha
+  function inicioSemana(fechaISO){
+    const d = new Date(fechaISO + 'T00:00:00');
+    const dia = d.getDay(); // 0 = domingo
+    const diff = dia === 0 ? -6 : 1 - dia; // llevar al lunes
+    d.setDate(d.getDate() + diff);
+    return d.toISOString().slice(0,10);
+  }
+  function finSemanaISO(inicioISO){
+    const d = new Date(inicioISO + 'T00:00:00');
+    d.setDate(d.getDate() + 4); // viernes
+    return d.toISOString().slice(0,10);
+  }
+  function nombreMes(fechaISO){
+    return new Date(fechaISO + 'T00:00:00').toLocaleDateString('es-MX', { month:'short' });
+  }
+  function diaMes(fechaISO){
+    return new Date(fechaISO + 'T00:00:00').getDate();
+  }
+
+  const hoyISO = new Date().toISOString().slice(0,10);
+  const semanaActualISO = inicioSemana(hoyISO);
+
+  const porSemana = {};
   sesiones.forEach(s => {
-    if(!porFecha[s.fecha]) porFecha[s.fecha] = [];
-    porFecha[s.fecha].push(s);
+    const ini = inicioSemana(s.fecha);
+    if(!porSemana[ini]) porSemana[ini] = {};
+    if(!porSemana[ini][s.fecha]) porSemana[ini][s.fecha] = [];
+    porSemana[ini][s.fecha].push(s);
   });
 
   cont.innerHTML = '';
-  Object.keys(porFecha).forEach(fecha => {
-    const encabezado = document.createElement('p');
-    const fechaTitulo = new Date(fecha + 'T00:00:00').toLocaleDateString('es-MX', { weekday:'long', day:'numeric', month:'long' });
-    encabezado.style.cssText = 'font-size:13px;font-weight:500;color:var(--text-dark);margin:14px 0 8px;text-transform:capitalize;';
-    encabezado.textContent = fechaTitulo;
-    cont.appendChild(encabezado);
+  Object.keys(porSemana).sort().forEach(ini => {
+    const fin = finSemanaISO(ini);
+    const iniTexto = `${diaMes(ini)} ${nombreMes(ini)}`;
+    const finTexto = `${diaMes(fin)} ${nombreMes(fin)}`;
+    const totalClases = Object.values(porSemana[ini]).reduce((a, c) => a + c.length, 0);
+    const abierta = ini === semanaActualISO ? 'open' : '';
 
-    porFecha[fecha].forEach(s => {
+    const detalles = document.createElement('details');
+    detalles.style.cssText = 'border:1px solid var(--pink-border); border-radius:8px; margin-bottom:10px; background:#fff;';
+    if(abierta) detalles.setAttribute('open', '');
+    detalles.innerHTML = `
+      <summary style="cursor:pointer; padding:12px 14px; font-size:13px; font-weight:500; color:var(--pink-dark); background:var(--pink-light); border-radius:8px;">
+        Semana del ${iniTexto} al ${finTexto} · ${totalClases} clases
+      </summary>
+      <div style="padding:8px 4px;" id="sem-${ini}"></div>`;
+    cont.appendChild(detalles);
+
+    const contSem = detalles.querySelector('#sem-' + ini);
+    Object.keys(porSemana[ini]).sort().forEach(fecha => {
+      const encabezado = document.createElement('p');
+      const fechaTitulo = new Date(fecha + 'T00:00:00').toLocaleDateString('es-MX', { weekday:'long', day:'numeric', month:'long' });
+      encabezado.style.cssText = 'font-size:12px;font-weight:500;color:var(--text-dark);margin:12px 6px 6px;text-transform:capitalize;';
+      encabezado.textContent = fechaTitulo;
+      contSem.appendChild(encabezado);
+
+      porSemana[ini][fecha].forEach(s => {
       const inscritas = (inscripciones || []).filter(i => i.sesion_id === s.id);
       const miInscripcionAqui = inscritas.find(i => i.clienta_id === miId);
       const yaInscrita = !!miInscripcionAqui;
@@ -558,7 +600,8 @@ async function cargarSesiones(){
             <button class="btn-sm" ${bloqueada ? 'disabled title="Ya reservaste otra clase de esta disciplina hoy"' : ''} onclick="agendarClase('${s.id}')">${bloqueada ? 'Ya usada' : 'Agendar'}</button>
           </div>`;
       }
-      cont.appendChild(div);
+      contSem.appendChild(div);
+    });
     });
   });
 
